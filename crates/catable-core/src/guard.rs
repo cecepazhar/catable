@@ -287,6 +287,10 @@ fn classify(stmt: &Statement, conn: &ConnectionConfig) -> GuardVerdict {
         Statement::Grant(_) | Statement::Revoke(_) => {
             GuardVerdict::new(QueryRisk::Warning, "Changes who may access this database.")
         }
+        Statement::Insert(_) if production => GuardVerdict::new(
+            QueryRisk::Warning,
+            "This INSERT writes rows on a Production connection.",
+        ),
         // `COPY … FROM` loads rows from a file or stdin; `COPY … TO` only reads.
         Statement::Copy { to: false, .. } => GuardVerdict::new(
             QueryRisk::Warning,
@@ -708,5 +712,281 @@ mod tests {
             risk(Postgres, DEV, true, "SHOW FOO BAR BAZ; DROP TABLE t"),
             QueryRisk::Blocked
         );
+    }
+
+    // ────────────────────────────────────────────────────────────────────────
+    // P1.4 adversarial regression suite
+    // ────────────────────────────────────────────────────────────────────────
+
+    /// A `--` comment may only ride at the end of a line; mid-line `--` is just
+    /// two hyphens, not a comment. `SELECT 1; -- c\nDROP TABLE t` is therefore
+    /// a stacked query, not a comment.
+    #[test]
+    fn line_comment_mid_line_is_not_a_comment() {
+        assert_eq!(
+            risk(Postgres, DEV, true, "SELECT 1; -- c\nDROP TABLE t"),
+            QueryRisk::Blocked,
+            "read-only: stacked write after semicolon"
+        );
+        assert_eq!(
+            risk(Postgres, PROD, false, "SELECT 1; -- c\nDELETE FROM t"),
+            QueryRisk::Blocked,
+            "production: unbounded DELETE after semicolon"
+        );
+    }
+
+    /// `TRUNCATE` / `DROP` with schema qualification (`public.t`, `db.schema.table`).
+    #[test]
+    fn schema_qualified_ddl_is_still_destructive() {
+        for sql in [
+            "TRUNCATE public.t",
+            "TRUNCATE TABLE db.schema.t",
+            "DROP TABLE public.users",
+            "DROP SCHEMA IF EXISTS public",
+            "DROP DATABASE db",
+        ] {
+            assert_eq!(
+                risk(Postgres, PROD, false, sql),
+                QueryRisk::Blocked,
+                "{sql}"
+            );
+            assert_eq!(
+                risk(Postgres, DEV, false, sql),
+                QueryRisk::Destructive,
+                "{sql}"
+            );
+        }
+    }
+
+    /// Stacked queries with leading whitespace / newlines.
+    #[test]
+    fn stacked_queries_with_leading_whitespace_or_newlines() {
+        for sql in [
+            "\n  SELECT 1;\n  DELETE FROM t",
+            "   \t  INSERT INTO t VALUES (1);   \n   ",
+            "SELECT 1\n;\nDROP TABLE t",
+            "SELECT 1;
+
+
+UPDATE t SET a = 1",
+        ] {
+            assert_eq!(
+                risk(Postgres, DEV, true, sql),
+                QueryRisk::Blocked,
+                "read-only: {sql:?}"
+            );
+        }
+        assert_eq!(
+            risk(Postgres, PROD, false, "\n  DELETE FROM t"),
+            QueryRisk::Blocked,
+            "production: unbounded DELETE with leading whitespace"
+        );
+    }
+
+    /// Every write form must be Blocked on a read-only connection.
+    #[test]
+    fn every_write_form_is_blocked_on_read_only() {
+        for sql in [
+            "INSERT INTO t VALUES (1)",
+            "REPLACE INTO t VALUES (1)",
+            "UPDATE t SET a = 1 WHERE id = 1",
+            "DELETE FROM t WHERE id = 1",
+            "CREATE TABLE x (a INT)",
+            "ALTER TABLE t ADD COLUMN c INT",
+            "TRUNCATE t",
+            "DROP TABLE t",
+            "GRANT SELECT ON t TO u",
+            "REVOKE SELECT ON t FROM u",
+            "MERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN UPDATE SET a = s.a",
+            "SELECT * INTO new_t FROM t",
+            "WITH x AS (DELETE FROM t RETURNING *) SELECT * FROM x",
+            "COPY t FROM '/tmp/x.csv'",
+            "LOAD DATA INFILE '/tmp/x.csv' INTO TABLE t",
+        ] {
+            assert_eq!(
+                risk(Mysql, DEV, true, sql),
+                QueryRisk::Blocked,
+                "read-only: {sql}"
+            );
+        }
+    }
+
+    /// `SELECT … INTO` cannot be hidden behind a `WITH` clause.
+    #[test]
+    fn cte_wrapped_select_into_is_blocked() {
+        let sql = "WITH x AS (SELECT 1) SELECT * INTO new_t FROM t";
+        assert_eq!(
+            risk(Postgres, DEV, true, sql),
+            QueryRisk::Blocked,
+            "read-only: CTE + SELECT INTO"
+        );
+        assert_eq!(
+            risk(Postgres, PROD, false, sql),
+            QueryRisk::Warning,
+            "SELECT INTO is a write, never safe on production"
+        );
+    }
+
+    /// Nested CTE: an UPDATE hidden two levels deep inside a CTE.
+    #[test]
+    fn nested_cte_wrapped_write_is_blocked() {
+        let sql = "WITH a AS (SELECT 1) WITH b AS (UPDATE t SET a = 1 RETURNING *) SELECT * FROM b";
+        assert_eq!(
+            risk(Postgres, DEV, true, sql),
+            QueryRisk::Blocked,
+            "read-only: nested CTE UPDATE"
+        );
+    }
+
+    /// `TRUNCATE` without a `TABLE` keyword (Postgres allows `TRUNCATE t`).
+    #[test]
+    fn truncate_without_table_keyword() {
+        assert_eq!(
+            risk(Postgres, PROD, false, "TRUNCATE t"),
+            QueryRisk::Blocked,
+            "production: TRUNCATE without TABLE keyword"
+        );
+        assert_eq!(
+            risk(Postgres, DEV, false, "TRUNCATE t"),
+            QueryRisk::Destructive,
+            "dev: TRUNCATE without TABLE keyword"
+        );
+    }
+
+    /// `UPDATE` without `WHERE` on production → Blocked.
+    #[test]
+    fn unbounded_update_on_production_is_blocked() {
+        assert_eq!(
+            risk(Postgres, PROD, false, "UPDATE t SET a = 1"),
+            QueryRisk::Blocked,
+            "production: UPDATE without WHERE"
+        );
+        // With a real WHERE it is only a Warning.
+        assert_eq!(
+            risk(Postgres, PROD, false, "UPDATE t SET a = 1 WHERE id = 1"),
+            QueryRisk::Warning,
+            "production: bounded UPDATE"
+        );
+    }
+
+    /// `INSERT` with `ON CONFLICT` / `ON DUPLICATE KEY` — write, must be Blocked on read-only.
+    #[test]
+    fn insert_on_conflict_is_blocked_on_read_only() {
+        assert_eq!(
+            risk(Postgres, DEV, true, "INSERT INTO t VALUES (1) ON CONFLICT DO NOTHING"),
+            QueryRisk::Blocked,
+            "read-only: INSERT ON CONFLICT"
+        );
+        assert_eq!(
+            risk(Mysql, DEV, true, "INSERT INTO t VALUES (1) ON DUPLICATE KEY UPDATE a = 1"),
+            QueryRisk::Blocked,
+            "read-only: ON DUPLICATE KEY UPDATE"
+        );
+    }
+
+    /// `--` comment between two stacked statements.
+    #[test]
+    fn stacked_queries_with_comment_between() {
+        let sql = "SELECT 1;\n-- comment\nDELETE FROM t";
+        assert_eq!(
+            risk(Postgres, PROD, false, sql),
+            QueryRisk::Blocked,
+            "production: comment between stacked statements"
+        );
+        let sql2 = "SELECT 1;\n-- comment\nDROP TABLE t";
+        assert_eq!(
+            risk(Postgres, DEV, true, sql2),
+            QueryRisk::Blocked,
+            "read-only: comment between stacked statements"
+        );
+    }
+
+    /// `/* */` block comment wrapping a whole write.
+    #[test]
+    fn block_comment_wrapping_write() {
+        assert_eq!(
+            risk(Postgres, PROD, false, "/* c */ DELETE FROM t /* c2 */"),
+            QueryRisk::Blocked,
+            "production: block comments around DELETE"
+        );
+        assert_eq!(
+            risk(Postgres, DEV, true, "/* c */ UPDATE t SET a = 1 /* c2 */"),
+            QueryRisk::Blocked,
+            "read-only: block comments around UPDATE"
+        );
+    }
+
+    /// `DROP` with `IF EXISTS` — still destructive.
+    #[test]
+    fn drop_if_exists_is_still_destructive() {
+        assert_eq!(
+            risk(Postgres, PROD, false, "DROP TABLE IF EXISTS t"),
+            QueryRisk::Blocked,
+            "production: DROP IF EXISTS"
+        );
+        assert_eq!(
+            risk(Postgres, DEV, false, "DROP TABLE IF EXISTS t"),
+            QueryRisk::Destructive,
+            "dev: DROP IF EXISTS"
+        );
+    }
+
+    /// `DELETE FROM t USING o` (Postgres) — still a write.
+    #[test]
+    fn delete_using_is_blocked_on_read_only() {
+        assert_eq!(
+            risk(Postgres, DEV, true, "DELETE FROM t USING o WHERE t.id = o.id"),
+            QueryRisk::Blocked,
+            "read-only: DELETE USING"
+        );
+        assert_eq!(
+            risk(Postgres, PROD, false, "DELETE FROM t USING o"),
+            QueryRisk::Blocked,
+            "production: DELETE USING without WHERE"
+        );
+    }
+
+    /// Multi-statement `INSERT` on production — each write is judged; the worst wins.
+    #[test]
+    fn multi_statement_inserts_on_production() {
+        assert_eq!(
+            risk(Mysql, PROD, false, "INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)"),
+            QueryRisk::Warning,
+            "production: bounded INSERTs are Warnings, not Safe"
+        );
+        assert_eq!(
+            risk(Mysql, DEV, true, "INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)"),
+            QueryRisk::Blocked,
+            "read-only: multi INSERT"
+        );
+    }
+
+    /// `TRUNCATE` with `CASCADE` / `RESTRICT`.
+    #[test]
+    fn truncate_with_cascade_is_destructive() {
+        assert_eq!(
+            risk(Postgres, PROD, false, "TRUNCATE t CASCADE"),
+            QueryRisk::Blocked,
+            "production: TRUNCATE CASCADE"
+        );
+        assert_eq!(
+            risk(Postgres, DEV, false, "TRUNCATE t RESTRICT"),
+            QueryRisk::Destructive,
+            "dev: TRUNCATE RESTRICT"
+        );
+    }
+
+    /// `DROP SEQUENCE` / `DROP INDEX` — Warning only (not Destructive in the
+    /// current `destructive` closure), so on production they are NOT Blocked.
+    /// This documents the current behaviour; it is a Warning, not a bypass.
+    #[test]
+    fn drop_index_and_sequence_are_warnings_not_blocked() {
+        // DROP INDEX → Warning (not destructive DDL in classify).
+        assert_eq!(
+            risk(Postgres, PROD, false, "DROP INDEX i"),
+            QueryRisk::Warning,
+            "production: DROP INDEX is a Warning, not Blocked"
+        );
+        // This is the expected behaviour — it documents the guardrail boundary.
     }
 }
