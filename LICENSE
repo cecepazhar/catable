@@ -1,0 +1,94 @@
+CATable End-User License Agreement (EULA)
+
+Copyright (c) 2026 Cecep Saeful Azhar Hidayat, ST (Fathforce). All rights reserved.
+
+IMPORTANT: Read this Agreement before installing or using CATable (the "Software").
+By installing, copying, or using the Software you agree to be bound by this Agreement.
+If you do not agree, do not install or use the Software.
+
+1. LICENSE GRANT
+Fathforce ("Licensor") grants you a limited, non-exclusive, non-transferable,
+non-sublicensable, revocable license to install and use the Software on devices you own
+or control, for your internal personal or business purposes, subject to this Agreement
+and to the license tier (Free or Pro) you hold.
+
+2. LICENSE TIERS
+(a) Free: use of the features made available without a paid license.
+(b) Pro / Team: use of additional features after activating a valid license key or account.
+    A Pro license is limited to the number of devices and seats stated at purchase.
+    License keys and accounts may not be shared outside that limit.
+
+3. RESTRICTIONS
+You may not, and may not permit others to:
+(a) copy, modify, translate, or create derivative works of the Software, except as
+    permitted by applicable law;
+(b) sell, rent, lease, sublicense, distribute, or otherwise make the Software available
+    to any third party;
+(c) reverse engineer, decompile, or disassemble the Software, except to the extent this
+    restriction is prohibited by applicable law;
+(d) remove, bypass, or tamper with license checks, entitlement verification, signatures,
+    or any other protection mechanism, or enable Pro features without a valid license;
+(e) remove or alter any proprietary notice or label in the Software;
+(f) use the Software to violate any law or the rights of any third party.
+
+4. OWNERSHIP
+The Software is licensed, not sold. Licensor and its licensors retain all right, title,
+and interest, including all intellectual property rights, in the Software. The names
+CATable, Fathforce, and related logos are trademarks of Licensor. No rights are granted
+except as expressly stated in this Agreement.
+
+5. YOUR DATA AND CREDENTIALS
+The Software stores database connection profiles and credentials locally on your device,
+protected by the master password you set. You are responsible for choosing a strong
+master password and for keeping it safe: Licensor cannot recover a forgotten master
+password or the data protected by it. You are solely responsible for the databases you
+connect to and for every query you execute, including any data loss or modification.
+Safety guardrails in the Software reduce, but do not eliminate, the risk of harmful queries.
+Back up your data before running write or schema-changing statements.
+
+6. NETWORK FEATURES AND AI
+The Software may contact Licensor's servers for license activation, validation, and update
+checks. If you enable AI features, the context you choose to send (such as schema or query
+text) is transmitted to the AI provider you configure; you are responsible for that
+provider's terms and for not sending data you are not permitted to share.
+Local database service engines downloaded by the Software are third-party software
+governed by their own licenses.
+
+7. THIRD-PARTY COMPONENTS
+The Software includes open-source components that remain subject to their own licenses.
+Nothing in this Agreement limits your rights under those licenses.
+
+8. UPDATES
+Licensor may provide updates, which are governed by this Agreement unless accompanied by a
+separate license. Licensor has no obligation to provide support or updates unless agreed
+in writing.
+
+9. TERM AND TERMINATION
+This Agreement is effective until terminated. It terminates automatically if you breach it.
+You may terminate it at any time by uninstalling the Software. On termination you must stop
+using the Software and delete all copies. Sections 3, 4, 10, 11, and 12 survive termination.
+
+10. DISCLAIMER OF WARRANTY
+TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE SOFTWARE IS PROVIDED "AS IS" AND "AS AVAILABLE",
+WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, NON-INFRINGEMENT, OR UNINTERRUPTED OR ERROR-FREE OPERATION.
+
+11. LIMITATION OF LIABILITY
+TO THE MAXIMUM EXTENT PERMITTED BY LAW, LICENSOR SHALL NOT BE LIABLE FOR ANY INDIRECT,
+INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, OR FOR LOSS OF DATA, PROFITS, OR
+REVENUE, ARISING OUT OF THE USE OF OR INABILITY TO USE THE SOFTWARE. LICENSOR'S TOTAL
+LIABILITY FOR ANY CLAIM SHALL NOT EXCEED THE AMOUNT YOU PAID FOR THE SOFTWARE IN THE TWELVE
+(12) MONTHS BEFORE THE CLAIM AROSE (OR ZERO FOR THE FREE TIER).
+
+12. GOVERNING LAW
+This Agreement is governed by the laws of the Republic of Indonesia. Any dispute shall be
+submitted to the competent courts in Indonesia, unless mandatory law of your jurisdiction
+provides otherwise.
+
+13. GENERAL
+This Agreement is the entire agreement concerning the Software and supersedes prior
+understandings. If a provision is held unenforceable, the remainder stays in effect.
+Failure to enforce a provision is not a waiver. You may not assign this Agreement without
+Licensor's written consent.
+
+Contact: https://fathforce.com

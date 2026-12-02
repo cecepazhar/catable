@@ -138,6 +138,35 @@ pub fn run() {
                     }
                 });
             }
+            // Desktop only: the updater has no mobile implementation.
+            #[cfg(desktop)]
+            app.handle()
+                .plugin(tauri_plugin_updater::Builder::new().build())?;
+
+            #[cfg(target_os = "linux")]
+            {
+                // Fedora/Arch/RHEL: tauri-plugin-updater hardcodes
+                // /etc/ssl/certs/ca-certificates.crt, which does not exist there. Fix a dangling
+                // SSL_CERT_FILE so spawned DB services do not inherit a poisoned value.
+                if let Ok(cert) = std::env::var("SSL_CERT_FILE")
+                    && !std::path::Path::new(&cert).exists()
+                {
+                    let valid_ca = [
+                        "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+                        "/etc/pki/tls/cert.pem",
+                        "/etc/ssl/ca-bundle.pem",
+                        "/etc/ssl/cert.pem",
+                    ]
+                    .into_iter()
+                    .find(|p| std::path::Path::new(p).exists());
+                    unsafe {
+                        match valid_ca {
+                            Some(valid) => std::env::set_var("SSL_CERT_FILE", valid),
+                            None => std::env::remove_var("SSL_CERT_FILE"),
+                        }
+                    }
+                }
+            }
             commands::spawn_service_autostart(app.handle().clone());
             Ok(())
         });

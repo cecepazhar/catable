@@ -1,0 +1,89 @@
+name: Release CATable (macOS, Windows, Linux)
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  # Packaging only starts once CI passes on the tagged commit.
+  ci:
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+
+  release:
+    needs: ci
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: 'macos-latest'
+            args: '--target universal-apple-darwin'
+          - platform: 'ubuntu-22.04'
+            args: ''
+          - platform: 'windows-latest'
+            args: ''
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify tag matches app version
+        shell: bash
+        run: |
+          v=$(grep -m1 '"version"' crates/catable-app/tauri.conf.json | sed -E 's/.*"([0-9][^"]*)".*/\1/')
+          if [ "v$v" != "${{ github.ref_name }}" ]; then
+            echo "Tag ${{ github.ref_name }} != tauri.conf.json version v$v"; exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+
+      - name: Install Linux system dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev pkg-config
+
+      - run: npm ci
+        working-directory: frontend
+
+      # tauri.conf.json has no beforeBuildCommand; build the frontend explicitly.
+      - run: npm run build
+        working-directory: frontend
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # The Pro license public key is embedded at build time (see crates/catable-core/build.rs);
+          # release builds fail without it.
+          CATABLE_PRO_LICENSE_PUBKEY_V1: ${{ secrets.CATABLE_PRO_LICENSE_PUBKEY_V1 }}
+        with:
+          projectPath: crates/catable-app
+          tauriScript: npm --prefix ../../frontend exec -- tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: 'CATable ${{ github.ref_name }}'
+          releaseBody: |
+            ## CATable ${{ github.ref_name }}
+            - **macOS:** universal `.dmg`
+            - **Windows:** `.exe` (NSIS) and `.msi`
+            - **Linux:** `.deb`, `.rpm`, `.AppImage`
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
+          args: ${{ matrix.args }}

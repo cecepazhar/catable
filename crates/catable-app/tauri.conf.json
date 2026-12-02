@@ -29,7 +29,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": "all",
     "publisher": "Fathforce",
     "copyright": "© 2026 Cecep Saeful Azhar Hidayat",
     "category": "DeveloperTool",
@@ -39,6 +39,7 @@
       "icons/icon-32.png",
       "icons/icon-128.png",
       "icons/icon.png",
+      "icons/icon.icns",
       "icons/icon.ico"
     ],
     "windows": {
@@ -48,7 +49,24 @@
         "headerImage": "icons/header.bmp",
         "sidebarImage": "icons/sidebar.bmp",
         "displayLanguageSelector": false,
-        "languages": ["English", "Indonesian"]
+        "languages": [
+          "English",
+          "Indonesian"
+        ],
+        "licenseFile": "../../LICENSE"
+      }
+    },
+    "createUpdaterArtifacts": true,
+    "licenseFile": "../../LICENSE"
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY0QzU3QjY2MUM1OTE5RTcKUldUbkdWa2NabnZGOU9PbXdyVWxSWWFLNmNvaTZFSkp1T3JtVS9hdEJrc2VLL01rc3F2VXpDdEMK",
+      "endpoints": [
+        "https://github.com/cecepazhar/catable/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }
