@@ -61,7 +61,8 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CatableError> {
             f.set_permissions(fs::Permissions::from_mode(0o600))
                 .map_err(|e| err("Cannot restrict key file", e))?;
         }
-        f.write_all(bytes).map_err(|e| err("Cannot write key file", e))?;
+        f.write_all(bytes)
+            .map_err(|e| err("Cannot write key file", e))?;
         f.sync_all().map_err(|e| err("Cannot flush key file", e))?;
     }
     fs::rename(&tmp, path).map_err(|e| err("Cannot save key file", e))
@@ -87,7 +88,8 @@ fn read_sealed(path: &Path) -> Result<Key, CatableError> {
 
 /// Seals `key` into `path` and proves it can be read back before returning.
 fn store_sealed(path: &Path, key: &Key) -> Result<(), CatableError> {
-    let sealed = platform::seal(key.as_ref()).map_err(|e| err("Cannot protect the vault key", e))?;
+    let sealed =
+        platform::seal(key.as_ref()).map_err(|e| err("Cannot protect the vault key", e))?;
     write_atomic(path, &sealed)?;
     if read_sealed(path)?.as_ref() != key.as_ref() {
         return Err(CatableError::Vault("Key verification failed".into()));
@@ -149,8 +151,10 @@ fn open_keyed(path: &Path, key: &Key) -> Result<Connection, CatableError> {
     conn.pragma_update(None, "key", key_literal(key).as_str())
         .map_err(|e| err("Cannot apply the vault key", e))?;
     // The first real read is what fails when the key is wrong.
-    conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))
-        .map_err(|e| err("The vault cannot be decrypted with its key", e))?;
+    conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+        r.get::<_, i64>(0)
+    })
+    .map_err(|e| err("The vault cannot be decrypted with its key", e))?;
     Ok(conn)
 }
 
@@ -178,7 +182,9 @@ fn table_counts(conn: &Connection) -> Result<Vec<(String, i64)>, CatableError> {
 fn encrypt_copy(plain: &Path, copy: &Path, key: &Key) -> Result<(), CatableError> {
     let source = Connection::open(plain).map_err(|e| err("Cannot open the old vault", e))?;
     source
-        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get::<_, i64>(0))
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+            r.get::<_, i64>(0)
+        })
         .map_err(|e| err("Cannot flush the old vault", e))
         .and_then(|busy| {
             if busy == 0 {
@@ -213,7 +219,9 @@ fn encrypt_copy(plain: &Path, copy: &Path, key: &Key) -> Result<(), CatableError
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
         .map_err(|e| err("Integrity check failed", e))?;
     if integrity != "ok" || table_counts(&check)? != expected {
-        return Err(CatableError::Vault("The encrypted copy does not match the original".into()));
+        return Err(CatableError::Vault(
+            "The encrypted copy does not match the original".into(),
+        ));
     }
     Ok(())
 }
@@ -241,11 +249,21 @@ fn migrate(dir: &Path, key: &Key) -> Result<(), CatableError> {
         .and_then(|_| open_keyed(&db, key).map(drop));
     if let Err(e) = swapped {
         let _ = fs::remove_file(&db);
-        fs::rename(&old, &db).map_err(|r| err("Restore failed; the original is at vault.db.premigration", r))?;
+        fs::rename(&old, &db).map_err(|r| {
+            err(
+                "Restore failed; the original is at vault.db.premigration",
+                r,
+            )
+        })?;
         return Err(e);
     }
     // Only now is the plaintext original removed.
-    fs::remove_file(&old).map_err(|e| err("Encrypted, but the old plaintext file could not be removed", e))
+    fs::remove_file(&old).map_err(|e| {
+        err(
+            "Encrypted, but the old plaintext file could not be removed",
+            e,
+        )
+    })
 }
 
 fn database_key(dir: &Path) -> Result<Key, CatableError> {
@@ -304,7 +322,13 @@ pub fn destroy(dir: &Path) -> Result<(), CatableError> {
         fs::remove_file(&db).map_err(|e| err("Cannot delete the vault (is it open?)", e))?;
     }
     remove_sidecars(dir);
-    for name in [DB_KEY_FILE, CREDENTIAL_KEY_FILE, LEGACY_CREDENTIAL_KEY_FILE, OLD_SUFFIX, NEW_SUFFIX] {
+    for name in [
+        DB_KEY_FILE,
+        CREDENTIAL_KEY_FILE,
+        LEGACY_CREDENTIAL_KEY_FILE,
+        OLD_SUFFIX,
+        NEW_SUFFIX,
+    ] {
         let path = dir.join(name);
         if path.exists() {
             fs::remove_file(&path).map_err(|e| err("Cannot delete vault key material", e))?;
@@ -324,7 +348,10 @@ mod platform {
     const ENTROPY: &[u8] = b"com.fathforce.catable/vault/v1";
 
     fn blob(bytes: &[u8]) -> CRYPT_INTEGER_BLOB {
-        CRYPT_INTEGER_BLOB { cbData: bytes.len() as u32, pbData: bytes.as_ptr() as *mut u8 }
+        CRYPT_INTEGER_BLOB {
+            cbData: bytes.len() as u32,
+            pbData: bytes.as_ptr() as *mut u8,
+        }
     }
 
     /// Copies a DPAPI output buffer, wipes it and frees it.
@@ -341,7 +368,10 @@ mod platform {
 
     pub fn seal(plain: &[u8]) -> Result<Vec<u8>, String> {
         let (input, entropy) = (blob(plain), blob(ENTROPY));
-        let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+        let mut out = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: std::ptr::null_mut(),
+        };
         // SAFETY: input blobs point to live slices for the duration of the call.
         let ok = unsafe {
             CryptProtectData(
@@ -362,7 +392,10 @@ mod platform {
 
     pub fn unseal(sealed: &[u8]) -> Result<Vec<u8>, String> {
         let (input, entropy) = (blob(sealed), blob(ENTROPY));
-        let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+        let mut out = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: std::ptr::null_mut(),
+        };
         // SAFETY: input blobs point to live slices for the duration of the call.
         let ok = unsafe {
             CryptUnprotectData(
@@ -397,7 +430,8 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("catable-secure-{tag}-{}", uuid::Uuid::now_v7()));
+        let dir =
+            std::env::temp_dir().join(format!("catable-secure-{tag}-{}", uuid::Uuid::now_v7()));
         fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -425,7 +459,8 @@ mod tests {
     fn new_vault_is_encrypted_and_reopens() {
         let dir = temp_dir("new");
         let c = open_vault_db(&dir).unwrap();
-        c.execute_batch("CREATE TABLE t(v TEXT); INSERT INTO t VALUES ('needle-in-vault')").unwrap();
+        c.execute_batch("CREATE TABLE t(v TEXT); INSERT INTO t VALUES ('needle-in-vault')")
+            .unwrap();
         drop(c);
         let bytes = fs::read(dir.join(DB_FILE)).unwrap();
         assert!(!is_plaintext_db(&dir.join(DB_FILE)));
@@ -441,7 +476,10 @@ mod tests {
         let dir = temp_dir("migrate");
         legacy_vault(&dir);
         let c = open_vault_db(&dir).unwrap();
-        assert_eq!(table_counts(&c).unwrap(), vec![("connections".into(), 2), ("pro_state".into(), 1)]);
+        assert_eq!(
+            table_counts(&c).unwrap(),
+            vec![("connections".into(), 2), ("pro_state".into(), 1)]
+        );
         drop(c);
         let bytes = fs::read(dir.join(DB_FILE)).unwrap();
         assert!(!contains(&bytes, b"secret-host.internal"));
@@ -472,7 +510,10 @@ mod tests {
         let key = fs::read(dir.join(DB_KEY_FILE)).unwrap();
         fs::remove_file(dir.join(DB_KEY_FILE)).unwrap();
         assert!(open_vault_db(&dir).is_err());
-        assert!(!dir.join(DB_KEY_FILE).exists(), "no replacement key may appear");
+        assert!(
+            !dir.join(DB_KEY_FILE).exists(),
+            "no replacement key may appear"
+        );
 
         fs::write(dir.join(DB_KEY_FILE), b"garbage").unwrap();
         assert!(open_vault_db(&dir).is_err());

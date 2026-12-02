@@ -2,8 +2,8 @@
 // Windows: every child runs with CREATE_NO_WINDOW so no console flashes.
 
 use crate::error::CatableError;
-use crate::service::catalog::{log_path, DbService, EngineType};
-use crate::service::download::{find_exe, ProgressFn, ServiceProgress};
+use crate::service::catalog::{DbService, EngineType, log_path};
+use crate::service::download::{ProgressFn, ServiceProgress, find_exe};
 use crate::service::monitor::is_port_open;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -39,9 +39,7 @@ fn need_exe(svc: &DbService, names: &[&str]) -> Result<PathBuf, CatableError> {
     find_exe(&svc.bin_dir, names).ok_or_else(|| {
         CatableError::Io(format!(
             "{} {} binaries are incomplete ({} not found). Remove and re-download the engine.",
-            svc.engine,
-            svc.version,
-            names[0]
+            svc.engine, svc.version, names[0]
         ))
     })
 }
@@ -49,7 +47,11 @@ fn need_exe(svc: &DbService, names: &[&str]) -> Result<PathBuf, CatableError> {
 /// Root of an engine install (parent of its `bin` folder).
 fn base_dir(exe: &Path) -> PathBuf {
     let bin = exe.parent().unwrap_or(exe);
-    if bin.file_name().map(|n| n.eq_ignore_ascii_case("bin")).unwrap_or(false) {
+    if bin
+        .file_name()
+        .map(|n| n.eq_ignore_ascii_case("bin"))
+        .unwrap_or(false)
+    {
         bin.parent().unwrap_or(bin).to_path_buf()
     } else {
         bin.to_path_buf()
@@ -68,7 +70,9 @@ fn open_log(path: &Path) -> Result<(Stdio, Stdio), CatableError> {
 
 /// Last `n` lines of a log file (best-effort).
 pub fn tail_log(path: &Path, n: usize) -> String {
-    let Ok(bytes) = std::fs::read(path) else { return String::new() };
+    let Ok(bytes) = std::fs::read(path) else {
+        return String::new();
+    };
     let start = bytes.len().saturating_sub(64 * 1024);
     let text = String::from_utf8_lossy(&bytes[start..]);
     let lines: Vec<&str> = text.lines().collect();
@@ -111,14 +115,24 @@ pub fn init_data_dir(svc: &DbService, progress: ProgressFn<'_>) -> Result<bool, 
     if svc.data_dir.exists() {
         let _ = std::fs::remove_dir_all(&svc.data_dir);
     }
-    progress(ServiceProgress::msg("init", format!("Initializing {} data directory", svc.engine)));
+    progress(ServiceProgress::msg(
+        "init",
+        format!("Initializing {} data directory", svc.engine),
+    ));
 
     match svc.engine {
         EngineType::Postgres => {
             let initdb = need_exe(svc, &["initdb"])?;
             let mut c = command(&initdb);
-            c.arg("-D").arg(&svc.data_dir)
-                .args(["-U", "postgres", "-A", "trust", "-E", "UTF8", "--locale=C"]);
+            c.arg("-D").arg(&svc.data_dir).args([
+                "-U",
+                "postgres",
+                "-A",
+                "trust",
+                "-E",
+                "UTF8",
+                "--locale=C",
+            ]);
             run_logged(c, &log, "initdb")?;
         }
         EngineType::Mysql => {
@@ -149,7 +163,10 @@ pub fn init_data_dir(svc: &DbService, progress: ProgressFn<'_>) -> Result<bool, 
 }
 
 /// Spawn the engine and block until its TCP port accepts connections.
-pub fn launch_service(svc: &DbService, progress: ProgressFn<'_>) -> Result<LaunchResult, CatableError> {
+pub fn launch_service(
+    svc: &DbService,
+    progress: ProgressFn<'_>,
+) -> Result<LaunchResult, CatableError> {
     if is_port_open(svc.port, Duration::from_millis(200)) {
         return Err(CatableError::Io(format!(
             "Port {} is already in use by another process. Change the service port and try again.",
@@ -157,17 +174,28 @@ pub fn launch_service(svc: &DbService, progress: ProgressFn<'_>) -> Result<Launc
         )));
     }
     let log = log_path(&svc.id)?;
-    let _ = std::fs::write(&log, format!("=== CATable: starting {} {} on 127.0.0.1:{} ===\n", svc.engine, svc.version, svc.port));
+    let _ = std::fs::write(
+        &log,
+        format!(
+            "=== CATable: starting {} {} on 127.0.0.1:{} ===\n",
+            svc.engine, svc.version, svc.port
+        ),
+    );
     std::fs::create_dir_all(&svc.data_dir).map_err(|e| CatableError::Io(e.to_string()))?;
     let (out, err) = open_log(&log)?;
-    progress(ServiceProgress::msg("start", format!("Starting {} on port {}", svc.engine, svc.port)));
+    progress(ServiceProgress::msg(
+        "start",
+        format!("Starting {} on port {}", svc.engine, svc.port),
+    ));
 
     let mut cmd = match svc.engine {
         EngineType::Postgres => {
             let exe = need_exe(svc, &["postgres"])?;
             let mut c = command(&exe);
-            c.arg("-D").arg(&svc.data_dir)
-                .arg("-p").arg(svc.port.to_string())
+            c.arg("-D")
+                .arg(&svc.data_dir)
+                .arg("-p")
+                .arg(svc.port.to_string())
                 .args(["-c", "listen_addresses=127.0.0.1"]);
             c
         }
@@ -267,17 +295,33 @@ pub fn create_default_database(svc: &DbService) {
     let cmd = match svc.engine {
         EngineType::Postgres => find_exe(&svc.bin_dir, &["createdb"]).map(|exe| {
             let mut c = command(&exe);
-            c.args(["-h", "127.0.0.1", "-p", port, "-U", "postgres", svc.database.as_str()]);
+            c.args([
+                "-h",
+                "127.0.0.1",
+                "-p",
+                port,
+                "-U",
+                "postgres",
+                svc.database.as_str(),
+            ]);
             c
         }),
-        EngineType::Mysql | EngineType::Mariadb => {
-            find_exe(&svc.bin_dir, &["mariadb", "mysql"]).map(|exe| {
+        EngineType::Mysql | EngineType::Mariadb => find_exe(&svc.bin_dir, &["mariadb", "mysql"])
+            .map(|exe| {
                 let mut c = command(&exe);
-                c.args(["--protocol=TCP", "-h", "127.0.0.1", "-P", port, "-u", "root", "-e"])
-                    .arg(format!("CREATE DATABASE IF NOT EXISTS `{}`", svc.database));
+                c.args([
+                    "--protocol=TCP",
+                    "-h",
+                    "127.0.0.1",
+                    "-P",
+                    port,
+                    "-u",
+                    "root",
+                    "-e",
+                ])
+                .arg(format!("CREATE DATABASE IF NOT EXISTS `{}`", svc.database));
                 c
-            })
-        }
+            }),
         EngineType::Redis => None,
     };
     if let Some(c) = cmd {
@@ -324,20 +368,34 @@ fn postmaster_pid(data_dir: &Path) -> Option<u32> {
 /// Graceful stop with engine-native tooling, falling back to a forced kill.
 pub fn stop_service(svc: &DbService) -> Result<StopResult, CatableError> {
     if !is_port_open(svc.port, Duration::from_millis(200)) && svc.pid.is_none() {
-        return Ok(StopResult { stopped: true, forced: false });
+        return Ok(StopResult {
+            stopped: true,
+            forced: false,
+        });
     }
     let port = svc.port.to_string();
     let port = port.as_str();
     let graceful = match svc.engine {
         EngineType::Postgres => find_exe(&svc.bin_dir, &["pg_ctl"]).map(|exe| {
             let mut c = command(&exe);
-            c.arg("-D").arg(&svc.data_dir).args(["stop", "-m", "fast", "-w", "-t", "20"]);
+            c.arg("-D")
+                .arg(&svc.data_dir)
+                .args(["stop", "-m", "fast", "-w", "-t", "20"]);
             c
         }),
         EngineType::Mysql | EngineType::Mariadb => {
             find_exe(&svc.bin_dir, &["mariadb-admin", "mysqladmin"]).map(|exe| {
                 let mut c = command(&exe);
-                c.args(["--protocol=TCP", "-h", "127.0.0.1", "-P", port, "-u", "root", "shutdown"]);
+                c.args([
+                    "--protocol=TCP",
+                    "-h",
+                    "127.0.0.1",
+                    "-P",
+                    port,
+                    "-u",
+                    "root",
+                    "shutdown",
+                ]);
                 c
             })
         }
@@ -351,16 +409,26 @@ pub fn stop_service(svc: &DbService) -> Result<StopResult, CatableError> {
     if let Some(mut c) = graceful {
         let _ = c.stdout(Stdio::null()).stderr(Stdio::null()).status();
         if wait_port_closed(svc.port, Duration::from_secs(20)) {
-            return Ok(StopResult { stopped: true, forced: false });
+            return Ok(StopResult {
+                stopped: true,
+                forced: false,
+            });
         }
     }
 
     let pid = svc.pid.or_else(|| {
-        if svc.engine == EngineType::Postgres { postmaster_pid(&svc.data_dir) } else { None }
+        if svc.engine == EngineType::Postgres {
+            postmaster_pid(&svc.data_dir)
+        } else {
+            None
+        }
     });
     if let Some(pid) = pid {
         kill_pid(pid);
     }
     let stopped = wait_port_closed(svc.port, Duration::from_secs(5));
-    Ok(StopResult { stopped, forced: true })
+    Ok(StopResult {
+        stopped,
+        forced: true,
+    })
 }

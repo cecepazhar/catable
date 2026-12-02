@@ -52,17 +52,23 @@ fn decide(pinned: Option<&PinnedHost>, presented: &str, in_openssh_file: bool) -
 fn load(path: &Path) -> Result<BTreeMap<String, PinnedHost>, CatableError> {
     match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| {
-            CatableError::Tunnel(format!("{} is damaged ({e}); SSH is blocked until it is fixed", path.display()))
+            CatableError::Tunnel(format!(
+                "{} is damaged ({e}); SSH is blocked until it is fixed",
+                path.display()
+            ))
         }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
-        Err(e) => Err(CatableError::Tunnel(format!("Cannot read trusted SSH hosts: {e}"))),
+        Err(e) => Err(CatableError::Tunnel(format!(
+            "Cannot read trusted SSH hosts: {e}"
+        ))),
     }
 }
 
 fn save(path: &Path, hosts: &BTreeMap<String, PinnedHost>) -> Result<(), CatableError> {
-    let fail = |e: std::io::Error| CatableError::Tunnel(format!("Cannot save trusted SSH hosts: {e}"));
-    let json = serde_json::to_vec_pretty(hosts)
-        .map_err(|e| CatableError::Serialization(e.to_string()))?;
+    let fail =
+        |e: std::io::Error| CatableError::Tunnel(format!("Cannot save trusted SSH hosts: {e}"));
+    let json =
+        serde_json::to_vec_pretty(hosts).map_err(|e| CatableError::Serialization(e.to_string()))?;
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, json).map_err(fail)?;
     std::fs::rename(&tmp, path).map_err(fail)
@@ -75,14 +81,19 @@ fn store_path() -> Result<PathBuf, CatableError> {
 /// Records the key the user approved for `host:port`.
 pub fn trust(host: &str, port: u16, key_type: &str, fingerprint: &str) -> Result<(), CatableError> {
     if !fingerprint.starts_with("SHA256:") || fingerprint.len() < 20 {
-        return Err(CatableError::Tunnel("Not a SHA-256 host key fingerprint".into()));
+        return Err(CatableError::Tunnel(
+            "Not a SHA-256 host key fingerprint".into(),
+        ));
     }
     let _g = WRITE_LOCK.lock();
     let path = store_path()?;
     let mut hosts = load(&path)?;
     hosts.insert(
         host_id(host, port),
-        PinnedHost { key_type: key_type.to_string(), fingerprint: fingerprint.to_string() },
+        PinnedHost {
+            key_type: key_type.to_string(),
+            fingerprint: fingerprint.to_string(),
+        },
     );
     save(&path, &hosts)
 }
@@ -117,7 +128,10 @@ pub fn verify(session: &Session, host: &str, port: u16) -> Result<(), CatableErr
     let digest = session
         .host_key_hash(HashType::Sha256)
         .ok_or_else(|| CatableError::Tunnel("Cannot fingerprint the SSH host key".into()))?;
-    let fingerprint = format!("SHA256:{}", base64::engine::general_purpose::STANDARD_NO_PAD.encode(digest));
+    let fingerprint = format!(
+        "SHA256:{}",
+        base64::engine::general_purpose::STANDARD_NO_PAD.encode(digest)
+    );
     let key_type = format!("{key_type:?}").to_ascii_lowercase();
 
     let pinned = load(&store_path()?)?.remove(&host_id(host, port));
@@ -127,7 +141,9 @@ pub fn verify(session: &Session, host: &str, port: u16) -> Result<(), CatableErr
         Verdict::Unknown => "SSH_HOST_UNKNOWN",
         Verdict::Changed => "SSH_HOST_CHANGED",
     };
-    Err(CatableError::Tunnel(format!("{marker} [{host}|{port}|{key_type}|{fingerprint}]")))
+    Err(CatableError::Tunnel(format!(
+        "{marker} [{host}|{port}|{key_type}|{fingerprint}]"
+    )))
 }
 
 #[cfg(test)]
@@ -135,19 +151,28 @@ mod tests {
     use super::*;
 
     fn pin(fp: &str) -> PinnedHost {
-        PinnedHost { key_type: "ed25519".into(), fingerprint: fp.into() }
+        PinnedHost {
+            key_type: "ed25519".into(),
+            fingerprint: fp.into(),
+        }
     }
 
     #[test]
     fn only_a_matching_or_vouched_key_is_trusted() {
-        assert_eq!(decide(Some(&pin("SHA256:a")), "SHA256:a", false), Verdict::Trusted);
+        assert_eq!(
+            decide(Some(&pin("SHA256:a")), "SHA256:a", false),
+            Verdict::Trusted
+        );
         assert_eq!(decide(None, "SHA256:a", true), Verdict::Trusted);
         assert_eq!(decide(None, "SHA256:a", false), Verdict::Unknown);
     }
 
     #[test]
     fn a_different_key_is_rejected_even_if_openssh_would_accept_it() {
-        assert_eq!(decide(Some(&pin("SHA256:a")), "SHA256:b", true), Verdict::Changed);
+        assert_eq!(
+            decide(Some(&pin("SHA256:a")), "SHA256:b", true),
+            Verdict::Changed
+        );
     }
 
     #[test]
@@ -159,7 +184,10 @@ mod tests {
         let mut hosts = BTreeMap::new();
         hosts.insert(host_id("Bastion.Example", 22), pin("SHA256:abc"));
         save(&path, &hosts).unwrap();
-        assert_eq!(load(&path).unwrap().get("bastion.example:22"), Some(&pin("SHA256:abc")));
+        assert_eq!(
+            load(&path).unwrap().get("bastion.example:22"),
+            Some(&pin("SHA256:abc"))
+        );
         std::fs::write(&path, b"not json").unwrap();
         assert!(load(&path).is_err());
         let _ = std::fs::remove_dir_all(dir);

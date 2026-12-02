@@ -1,12 +1,10 @@
-use catable_core::{
-    AiBackendConfig, AiDbaCopilot, AiExplainRequest, AiExplainResponse, AiChatRequest, AiChatResponse,
-    CatermError, ConnectionConfig, ConnectionTestResult, DriverKind, GuardVerdict, GuardrailEngine,
-    QueryExecutor, QueryResult, QueryRisk, SchemaContext, TableInfo, Vault, WorkspaceInput,
-    WorkspaceRecord,
-};
 use catable_core::billing::EntitlementState;
-use catable_core::pro::{
-    AccountDetails, DeviceLimit, ProAccount, ProStatus, ProTeamView, SyncOutcome,
+use catable_core::pro::{AccountDetails, ProAccount, ProStatus, ProTeamView, SyncOutcome};
+use catable_core::{
+    AiBackendConfig, AiChatRequest, AiChatResponse, AiDbaCopilot, AiExplainRequest,
+    AiExplainResponse, CatermError, ConnectionConfig, ConnectionTestResult, DriverKind,
+    GuardVerdict, GuardrailEngine, QueryExecutor, QueryResult, QueryRisk, SchemaContext, TableInfo,
+    Vault, WorkspaceInput, WorkspaceRecord,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -60,7 +58,9 @@ pub struct QueryEvaluationRequest {
 }
 
 #[tauri::command]
-pub fn list_connections(state: tauri::State<'_, AppState>) -> Result<Vec<ConnectionConfig>, String> {
+pub fn list_connections(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<ConnectionConfig>, String> {
     let vault = state.vault.as_ref().map_err(|e| e.clone())?;
     vault.list_connections().map_err(|e| e.to_string())
 }
@@ -81,9 +81,7 @@ pub fn delete_connection(state: tauri::State<'_, AppState>, id: String) -> Resul
 }
 
 #[tauri::command]
-pub fn list_workspaces(
-    state: tauri::State<'_, AppState>,
-) -> Result<Vec<WorkspaceRecord>, String> {
+pub fn list_workspaces(state: tauri::State<'_, AppState>) -> Result<Vec<WorkspaceRecord>, String> {
     let vault = state.vault.as_ref().map_err(|e| e.clone())?;
     vault.list_workspaces().map_err(|e| e.to_string())
 }
@@ -109,7 +107,9 @@ pub fn list_groups(
     workspace_id: Option<String>,
 ) -> Result<Vec<catable_core::PersonalizedGroupRecord>, String> {
     let vault = state.vault.as_ref().map_err(|e| e.clone())?;
-    vault.list_groups(workspace_id.as_deref()).map_err(|e| e.to_string())
+    vault
+        .list_groups(workspace_id.as_deref())
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -137,7 +137,9 @@ pub fn export_encrypted_backup(
     let pass = passphrase
         .or(password)
         .ok_or_else(|| "Passphrase is required".to_string())?;
-    vault.export_encrypted_backup(&pass).map_err(|e| e.to_string())
+    vault
+        .export_encrypted_backup(&pass)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -151,7 +153,9 @@ pub fn import_encrypted_backup(
     let pass = passphrase
         .or(password)
         .ok_or_else(|| "Passphrase is required".to_string())?;
-    vault.import_encrypted_backup(&data, &pass).map_err(|e| e.to_string())
+    vault
+        .import_encrypted_backup(&data, &pass)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -166,7 +170,9 @@ pub fn import_json_backup(
     json_str: String,
 ) -> Result<usize, String> {
     let vault = state.vault.as_ref().map_err(|e| e.clone())?;
-    vault.import_json_backup(&json_str).map_err(|e| e.to_string())
+    vault
+        .import_json_backup(&json_str)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -216,7 +222,12 @@ pub async fn test_ssh_tunnel(
 
 /// The user approved this server's key fingerprint.
 #[tauri::command]
-pub fn ssh_trust_host(host: String, port: u16, key_type: String, fingerprint: String) -> Result<(), String> {
+pub fn ssh_trust_host(
+    host: String,
+    port: u16,
+    key_type: String,
+    fingerprint: String,
+) -> Result<(), String> {
     catable_core::ssh_hosts::trust(&host, port, &key_type, &fingerprint).map_err(|e| e.to_string())
 }
 
@@ -273,7 +284,11 @@ pub async fn session_execute(
     session_id: String,
     sql: String,
 ) -> Result<QueryResult, String> {
-    let session = state.sessions.get(&session_id).await.map_err(|e| e.to_string())?;
+    let session = state
+        .sessions
+        .get(&session_id)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(session.execute(&sql).await)
 }
 
@@ -282,7 +297,11 @@ pub async fn session_list_tables(
     state: tauri::State<'_, AppState>,
     session_id: String,
 ) -> Result<Vec<TableInfo>, String> {
-    let session = state.sessions.get(&session_id).await.map_err(|e| e.to_string())?;
+    let session = state
+        .sessions
+        .get(&session_id)
+        .await
+        .map_err(|e| e.to_string())?;
     session.list_tables().await.map_err(|e| e.to_string())
 }
 
@@ -293,7 +312,11 @@ pub async fn session_browse(
     session_id: String,
     request: catable_core::BrowseRequest,
 ) -> Result<catable_core::BrowseResult, String> {
-    let session = state.sessions.get(&session_id).await.map_err(|e| e.to_string())?;
+    let session = state
+        .sessions
+        .get(&session_id)
+        .await
+        .map_err(|e| e.to_string())?;
     session.browse(&request).await.map_err(|e| e.to_string())
 }
 
@@ -304,8 +327,14 @@ pub async fn session_build_select(
     session_id: String,
     request: catable_core::BrowseRequest,
 ) -> Result<String, String> {
-    let session = state.sessions.get(&session_id).await.map_err(|e| e.to_string())?;
-    session.build_select_sql(&request).map_err(|e| e.to_string())
+    let session = state
+        .sessions
+        .get(&session_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    session
+        .build_select_sql(&request)
+        .map_err(|e| e.to_string())
 }
 
 /// Columns, keys, foreign keys, indexes and DDL of a table.
@@ -316,7 +345,11 @@ pub async fn session_describe_table(
     table: String,
     schema: Option<String>,
 ) -> Result<catable_core::TableStructure, String> {
-    let session = state.sessions.get(&session_id).await.map_err(|e| e.to_string())?;
+    let session = state
+        .sessions
+        .get(&session_id)
+        .await
+        .map_err(|e| e.to_string())?;
     session
         .describe_structure(&table, schema.as_deref())
         .await
@@ -330,7 +363,11 @@ pub async fn session_preview_changes(
     session_id: String,
     changes: catable_core::RowChangeSet,
 ) -> Result<Vec<String>, String> {
-    let session = state.sessions.get(&session_id).await.map_err(|e| e.to_string())?;
+    let session = state
+        .sessions
+        .get(&session_id)
+        .await
+        .map_err(|e| e.to_string())?;
     session.preview_changes(&changes).map_err(|e| e.to_string())
 }
 
@@ -341,8 +378,15 @@ pub async fn session_apply_changes(
     session_id: String,
     changes: catable_core::RowChangeSet,
 ) -> Result<catable_core::ApplyResult, String> {
-    let session = state.sessions.get(&session_id).await.map_err(|e| e.to_string())?;
-    session.apply_changes(&changes).await.map_err(|e| e.to_string())
+    let session = state
+        .sessions
+        .get(&session_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    session
+        .apply_changes(&changes)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Round-trip time (ms) of a trivial query on the session.
@@ -351,7 +395,11 @@ pub async fn session_ping(
     state: tauri::State<'_, AppState>,
     session_id: String,
 ) -> Result<u64, String> {
-    let session = state.sessions.get(&session_id).await.map_err(|e| e.to_string())?;
+    let session = state
+        .sessions
+        .get(&session_id)
+        .await
+        .map_err(|e| e.to_string())?;
     session.ping().await.map_err(|e| e.to_string())
 }
 
@@ -362,7 +410,10 @@ pub fn get_app_version() -> String {
 
 #[tauri::command]
 pub fn is_vault_unlocked(state: tauri::State<'_, AppState>) -> bool {
-    *state.is_vault_unlocked.lock().unwrap_or_else(|e| e.into_inner())
+    *state
+        .is_vault_unlocked
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
 }
 
 #[tauri::command]
@@ -376,7 +427,10 @@ pub fn validate_vault_password(
     password: String,
 ) -> Result<bool, String> {
     let ok = catable_core::validate_vault_password(&password).map_err(|e| e.to_string())?;
-    *state.is_vault_unlocked.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    *state
+        .is_vault_unlocked
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = true;
     catable_core::vault::mark_unlocked();
     Ok(ok)
 }
@@ -384,14 +438,20 @@ pub fn validate_vault_password(
 #[tauri::command]
 pub fn reset_vault(state: tauri::State<'_, AppState>) -> Result<(), String> {
     catable_core::reset_vault().map_err(|e| e.to_string())?;
-    *state.is_vault_unlocked.lock().unwrap_or_else(|e| e.into_inner()) = false;
+    *state
+        .is_vault_unlocked
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = false;
     catable_core::vault::mark_locked();
     Ok(())
 }
 
 #[tauri::command]
 pub fn lock_vault(state: tauri::State<'_, AppState>) -> Result<(), String> {
-    *state.is_vault_unlocked.lock().unwrap_or_else(|e| e.into_inner()) = false;
+    *state
+        .is_vault_unlocked
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = false;
     catable_core::vault::mark_locked();
     Ok(())
 }
@@ -404,7 +464,10 @@ pub fn change_master_password(
 ) -> Result<(), String> {
     catable_core::change_master_password(&old_password, &new_password)
         .map_err(|e| e.to_string())?;
-    *state.is_vault_unlocked.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    *state
+        .is_vault_unlocked
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = true;
     catable_core::vault::mark_unlocked();
     Ok(())
 }
@@ -458,7 +521,10 @@ pub struct BlastRadiusResult {
 pub async fn pro_status(state: tauri::State<'_, AppState>) -> Result<ProStatus, CatermError> {
     let st = run_blocking(catable_core::pro::status).await?;
     *state.is_pro.lock().unwrap_or_else(|e| e.into_inner()) = st.is_pro;
-    *state.sync_connected.lock().unwrap_or_else(|e| e.into_inner()) = st.sync_connected;
+    *state
+        .sync_connected
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = st.sync_connected;
     if let Some(ts) = st.last_sync_at {
         *state.last_sync_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(ts as u64);
     }
@@ -491,10 +557,7 @@ pub async fn pro_forgot_password(email: String, locale: String) -> Result<(), Ca
 }
 
 #[tauri::command]
-pub async fn pro_login(
-    email: String,
-    password: String,
-) -> Result<ProAccount, CatermError> {
+pub async fn pro_login(email: String, password: String) -> Result<ProAccount, CatermError> {
     run_blocking(move || catable_core::pro::login(&email, &password)).await
 }
 
@@ -507,7 +570,10 @@ pub async fn pro_commit_pending() -> Result<bool, CatermError> {
 pub async fn pro_sync(state: tauri::State<'_, AppState>) -> Result<SyncOutcome, CatermError> {
     let outcome = run_blocking(catable_core::pro::sync).await?;
     *state.is_pro.lock().unwrap_or_else(|e| e.into_inner()) = outcome.status.is_pro;
-    *state.sync_connected.lock().unwrap_or_else(|e| e.into_inner()) = outcome.status.sync_connected;
+    *state
+        .sync_connected
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = outcome.status.sync_connected;
     if let Some(ts) = outcome.status.last_sync_at {
         *state.last_sync_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(ts as u64);
     }
@@ -515,10 +581,15 @@ pub async fn pro_sync(state: tauri::State<'_, AppState>) -> Result<SyncOutcome, 
 }
 
 #[tauri::command]
-pub async fn pro_start_trial(state: tauri::State<'_, AppState>) -> Result<SyncOutcome, CatermError> {
+pub async fn pro_start_trial(
+    state: tauri::State<'_, AppState>,
+) -> Result<SyncOutcome, CatermError> {
     let outcome = run_blocking(catable_core::pro::start_trial).await?;
     *state.is_pro.lock().unwrap_or_else(|e| e.into_inner()) = outcome.status.is_pro;
-    *state.sync_connected.lock().unwrap_or_else(|e| e.into_inner()) = outcome.status.sync_connected;
+    *state
+        .sync_connected
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = outcome.status.sync_connected;
     if let Some(ts) = outcome.status.last_sync_at {
         *state.last_sync_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(ts as u64);
     }
@@ -538,7 +609,10 @@ pub async fn pro_revoke_device(device_id: String) -> Result<(), CatermError> {
 #[tauri::command]
 pub async fn pro_logout(state: tauri::State<'_, AppState>) -> Result<(), CatermError> {
     *state.is_pro.lock().unwrap_or_else(|e| e.into_inner()) = false;
-    *state.sync_connected.lock().unwrap_or_else(|e| e.into_inner()) = false;
+    *state
+        .sync_connected
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = false;
     run_blocking(catable_core::pro::logout).await
 }
 
@@ -640,7 +714,9 @@ pub async fn billing_activate_license(license_key: String) -> Result<ProStatus, 
 }
 
 #[tauri::command]
-pub async fn billing_create_checkout(plan_id: String) -> Result<catable_core::billing::CheckoutResult, CatermError> {
+pub async fn billing_create_checkout(
+    plan_id: String,
+) -> Result<catable_core::billing::CheckoutResult, CatermError> {
     run_blocking(move || catable_core::billing::create_checkout(&plan_id)).await
 }
 
@@ -652,7 +728,10 @@ pub async fn billing_poll_checkout(checkout_id: String) -> Result<String, Caterm
 #[tauri::command]
 pub async fn billing_sign_out(state: tauri::State<'_, AppState>) -> Result<(), CatermError> {
     *state.is_pro.lock().unwrap_or_else(|e| e.into_inner()) = false;
-    *state.sync_connected.lock().unwrap_or_else(|e| e.into_inner()) = false;
+    *state
+        .sync_connected
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = false;
     run_blocking(catable_core::billing::sign_out).await
 }
 
@@ -665,14 +744,20 @@ pub async fn pro_sync_vault(state: tauri::State<'_, AppState>) -> Result<u64, Ca
         ));
     }
 
-    let unlocked = *state.is_vault_unlocked.lock().unwrap_or_else(|e| e.into_inner());
+    let unlocked = *state
+        .is_vault_unlocked
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     if !unlocked {
         return Err(CatermError::Vault("Vault is locked.".into()));
     }
 
     let now = chrono::Utc::now().timestamp() as u64;
     *state.last_sync_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
-    *state.sync_connected.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    *state
+        .sync_connected
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = true;
     Ok(now)
 }
 
@@ -695,10 +780,7 @@ pub async fn pro_ssh_tunnel(
 
     let listener = std::net::TcpListener::bind("127.0.0.1:0")
         .map_err(|e| CatermError::Internal(format!("Failed to allocate a local port: {e}")))?;
-    let local_port = listener
-        .local_addr()
-        .ok()
-        .map(|a| a.port());
+    let local_port = listener.local_addr().ok().map(|a| a.port());
     drop(listener);
     let local_port = local_port.ok_or(CatermError::Tunnel(
         "No local port could be allocated.".into(),
@@ -715,7 +797,10 @@ pub fn evaluate_query_blast_radius(
 ) -> BlastRadiusResult {
     let mut conn: Option<ConnectionConfig> = conn_config;
     if conn.is_none() {
-        let current = state.current_connection.lock().unwrap_or_else(|e| e.into_inner());
+        let current = state
+            .current_connection
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         conn = current.clone();
     }
     let conn = conn.unwrap_or(ConnectionConfig {
@@ -851,10 +936,11 @@ pub async fn ai_explain(
     .map_err(|e| e.to_string())?
 }
 
-
 // ===================== DB Service Engine Manager (DBngin-style) =====================
-use catable_core::service::{self as svc, DbService, EngineType, EngineVersionInfo, ProbeResult, ServiceProgress};
 use catable_core::Environment;
+use catable_core::service::{
+    self as svc, DbService, EngineType, EngineVersionInfo, ProbeResult, ServiceProgress,
+};
 use tauri::Emitter;
 
 #[derive(Clone, Serialize)]
@@ -866,7 +952,13 @@ struct SvcProgressEvent {
 }
 
 fn emit_progress(app: &tauri::AppHandle, id: &str, progress: ServiceProgress) {
-    let _ = app.emit("svc-progress", SvcProgressEvent { id: id.to_string(), progress });
+    let _ = app.emit(
+        "svc-progress",
+        SvcProgressEvent {
+            id: id.to_string(),
+            progress,
+        },
+    );
 }
 
 fn parse_engine(engine: &str) -> Result<EngineType, String> {
@@ -898,7 +990,11 @@ pub fn svc_engine_versions() -> Vec<EngineVersionInfo> {
 
 #[tauri::command]
 pub fn svc_available_versions(engine: String) -> Result<Vec<String>, String> {
-    Ok(parse_engine(&engine)?.versions().into_iter().map(String::from).collect())
+    Ok(parse_engine(&engine)?
+        .versions()
+        .into_iter()
+        .map(String::from)
+        .collect())
 }
 
 #[tauri::command]
@@ -944,7 +1040,12 @@ pub async fn svc_restart(app: tauri::AppHandle, service_id: String) -> Result<Db
 
 #[tauri::command]
 pub async fn svc_stop(service_id: String) -> Result<(), String> {
-    blocking(move || svc::stop(&service_id).map(|_| ()).map_err(|e| e.to_string())).await
+    blocking(move || {
+        svc::stop(&service_id)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -959,12 +1060,16 @@ pub async fn svc_update(
     port: Option<u16>,
     auto_start: Option<bool>,
 ) -> Result<DbService, String> {
-    blocking(move || svc::update(&service_id, name, port, auto_start).map_err(|e| e.to_string())).await
+    blocking(move || svc::update(&service_id, name, port, auto_start).map_err(|e| e.to_string()))
+        .await
 }
 
 #[tauri::command]
 pub async fn svc_remove(service_id: String, delete_data: Option<bool>) -> Result<(), String> {
-    blocking(move || svc::remove(&service_id, delete_data.unwrap_or(true)).map_err(|e| e.to_string())).await
+    blocking(move || {
+        svc::remove(&service_id, delete_data.unwrap_or(true)).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -999,14 +1104,22 @@ fn service_connection(s: &DbService, database: Option<&str>) -> ConnectionConfig
         EngineType::Redis => "0".to_string(),
         _ => s.database.clone(),
     };
-    let db = database.map(str::trim).filter(|d| !d.is_empty()).map(str::to_string).unwrap_or(default_db.clone());
+    let db = database
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+        .map(str::to_string)
+        .unwrap_or(default_db.clone());
     let driver = match s.engine {
         EngineType::Postgres => DriverKind::Postgres,
         EngineType::Mysql => DriverKind::Mysql,
         EngineType::Mariadb => DriverKind::MariaDb,
         EngineType::Redis => DriverKind::Redis,
     };
-    let name = if db == default_db { s.name.clone() } else { format!("{} · {}", s.name, db) };
+    let name = if db == default_db {
+        s.name.clone()
+    } else {
+        format!("{} · {}", s.name, db)
+    };
     ConnectionConfig {
         // One saved connection per service + database, so reopening updates it instead of piling up.
         id: format!("svc-{}-{}", s.id, db),
@@ -1058,7 +1171,10 @@ fn admin_variant(cfg: &ConnectionConfig) -> ConnectionConfig {
         DriverKind::Mysql | DriverKind::MariaDb => String::new(),
         _ => cfg.database.clone(),
     };
-    ConnectionConfig { database, ..cfg.clone() }
+    ConnectionConfig {
+        database,
+        ..cfg.clone()
+    }
 }
 
 /// Runs a catalog statement on the admin database, falling back to the configured one
@@ -1066,7 +1182,11 @@ fn admin_variant(cfg: &ConnectionConfig) -> ConnectionConfig {
 async fn run_admin(cfg: &ConnectionConfig, sql: &str) -> Result<QueryResult, String> {
     let first = QueryExecutor::execute_query_async(&admin_variant(cfg), sql).await;
     let res = match &first.error {
-        Some(e) if cfg.driver == DriverKind::Postgres && !cfg.database.is_empty() && e.contains("does not exist") => {
+        Some(e)
+            if cfg.driver == DriverKind::Postgres
+                && !cfg.database.is_empty()
+                && e.contains("does not exist") =>
+        {
             QueryExecutor::execute_query_async(cfg, sql).await
         }
         _ => first,
@@ -1109,8 +1229,15 @@ async fn create_database_for(cfg: &ConnectionConfig, name: &str) -> Result<Strin
     let sql = match cfg.driver {
         DriverKind::Postgres => format!("CREATE DATABASE \"{db}\""),
         DriverKind::Mysql | DriverKind::MariaDb => format!("CREATE DATABASE `{db}`"),
-        DriverKind::Redis => return Err("Redis has numbered databases (0–15); there is nothing to create.".into()),
-        _ => return Err("For SQLite / DuckDB, type a new file name — it is created on first connect.".into()),
+        DriverKind::Redis => {
+            return Err("Redis has numbered databases (0–15); there is nothing to create.".into());
+        }
+        _ => {
+            return Err(
+                "For SQLite / DuckDB, type a new file name — it is created on first connect."
+                    .into(),
+            );
+        }
     };
     match run_admin(cfg, &sql).await {
         Ok(_) => Ok(db),
@@ -1128,7 +1255,10 @@ pub async fn server_list_databases(config: ConnectionConfig) -> Result<Vec<Strin
 }
 
 #[tauri::command]
-pub async fn server_create_database(config: ConnectionConfig, name: String) -> Result<String, String> {
+pub async fn server_create_database(
+    config: ConnectionConfig,
+    name: String,
+) -> Result<String, String> {
     create_database_for(&config, &name).await
 }
 

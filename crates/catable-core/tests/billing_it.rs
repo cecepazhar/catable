@@ -31,8 +31,8 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{Value, json};
 
-use catable_core::billing;
 use catable_core::CatermError;
+use catable_core::billing;
 use catable_core::license_local::{self, LocalLicense};
 use catable_core::pro;
 
@@ -129,14 +129,6 @@ impl MockServer {
         true
     }
 
-    /// Serve exactly one request (blocking). Call once per expected request.
-    fn serve_one(&self) {
-        let Ok((stream, _)) = self.listener.accept() else {
-            return;
-        };
-        self.serve_stream(stream);
-    }
-
     /// Serve requests until the worker thread finishes, up to `max` total, using
     /// a bounded accept so we never hang on a connection that never comes.
     /// The worker (`pro::sync()`) makes exactly the HTTP calls it needs and
@@ -197,7 +189,11 @@ impl MockServer {
         let content_length: usize = headers
             .lines()
             .find(|l| l.to_ascii_lowercase().starts_with("content-length:"))
-            .and_then(|l| l.split_once(':').map(|v| v.1.trim()).and_then(|v| v.parse().ok()))
+            .and_then(|l| {
+                l.split_once(':')
+                    .map(|v| v.1.trim())
+                    .and_then(|v| v.parse().ok())
+            })
             .unwrap_or(0);
         // 3) Read EXACTLY content_length body bytes — no Elapsed-based early close,
         //    so a single-packet POST with a long body is never truncated.
@@ -287,7 +283,7 @@ fn unredirect_env() {
         "CATABLE_PRO_LICENSE_PUBKEY",
     ] {
         unsafe {
-            let _ = std::env::remove_var(k);
+            std::env::remove_var(k);
         }
     }
 }
@@ -378,22 +374,13 @@ fn heartbeat_route(license: &Value, token: &Value) -> (String, u16, Value) {
     if !token.is_null() {
         body["token"] = token.clone();
     }
-    (
-        "/license/heartbeat".into(),
-        200,
-        body,
-    )
+    ("/license/heartbeat".into(), 200, body)
 }
 
 /// Wire one test's mock server + session: always registers /auth/refresh AND
 /// /license/heartbeat (the heartbeat returns `hb_token`). Rejection tests
 /// shadow the heartbeat route via `server.add_route(heartbeat_route(…))`.
-fn mock_session_server(
-    _hwid: &str,
-    exp: i64,
-    license: &Value,
-    hb_token: &Value,
-) -> MockServer {
+fn mock_session_server(_hwid: &str, exp: i64, license: &Value, hb_token: &Value) -> MockServer {
     let routes = vec![
         refresh_session(_hwid, exp, license, hb_token),
         heartbeat_route(license, hb_token),
@@ -467,10 +454,13 @@ fn t1_valid_token_accepted() {
     catable_core::vault::mark_unlocked();
     reset_pro_state_cache(&server);
     seed_pro_state("test_refresh");
-    let t = thread::spawn(move || sync_in_thread());
+    let t = thread::spawn(sync_in_thread);
     server.serve_until_worker(&t, 2, Duration::from_secs(3)); // refresh (+ heartbeat if fired)
     let outcome = t.join().expect("worker thread");
-    assert!(outcome.status.is_pro, "signed valid token must make status pro");
+    assert!(
+        outcome.status.is_pro,
+        "signed valid token must make status pro"
+    );
     let ent = entitlement_of(&outcome.status);
     assert!(
         matches!(
@@ -511,7 +501,7 @@ fn t2_expired_token_rejected() {
     catable_core::vault::mark_unlocked();
     reset_pro_state_cache(&server);
     seed_pro_state("test_refresh");
-    let t = thread::spawn(move || sync_in_thread());
+    let t = thread::spawn(sync_in_thread);
     server.serve_until_worker(&t, 2, Duration::from_secs(3)); // refresh (+ heartbeat)
     let outcome = t.join().expect("worker thread");
     let reqs = server.recorded();
@@ -554,10 +544,13 @@ fn t3_wrong_device_rejected() {
     catable_core::vault::mark_unlocked();
     reset_pro_state_cache(&server);
     seed_pro_state("test_refresh");
-    let t = thread::spawn(move || sync_in_thread());
+    let t = thread::spawn(sync_in_thread);
     server.serve_until_worker(&t, 2, Duration::from_secs(3)); // refresh (+ heartbeat)
     let outcome = t.join().expect("worker thread");
-    assert!(!outcome.status.is_pro, "other device's token must NOT grant pro");
+    assert!(
+        !outcome.status.is_pro,
+        "other device's token must NOT grant pro"
+    );
     assert_entitlement_invalid(&outcome.status, "OTHER_DEVICE");
     catable_core::vault::mark_locked();
     unredirect_env();
@@ -592,7 +585,7 @@ fn t4_bad_signature_rejected() {
     catable_core::vault::mark_unlocked();
     reset_pro_state_cache(&server);
     seed_pro_state("test_refresh");
-    let t = thread::spawn(move || sync_in_thread());
+    let t = thread::spawn(sync_in_thread);
     server.serve_until_worker(&t, 2, Duration::from_secs(3)); // refresh (+ heartbeat)
     let outcome = t.join().expect("worker thread");
     assert!(!outcome.status.is_pro, "bad signature must NOT grant pro");
@@ -627,10 +620,13 @@ fn t5_tampered_payload_rejected() {
     catable_core::vault::mark_unlocked();
     reset_pro_state_cache(&server);
     seed_pro_state("test_refresh");
-    let t = thread::spawn(move || sync_in_thread());
+    let t = thread::spawn(sync_in_thread);
     server.serve_until_worker(&t, 2, Duration::from_secs(3)); // refresh (+ heartbeat)
     let outcome = t.join().expect("worker thread");
-    assert!(!outcome.status.is_pro, "tampered payload must NOT grant pro");
+    assert!(
+        !outcome.status.is_pro,
+        "tampered payload must NOT grant pro"
+    );
     assert_entitlement_invalid(&outcome.status, "BAD_SIGNATURE");
     catable_core::vault::mark_locked();
     unredirect_env();
@@ -701,7 +697,10 @@ fn t7_offline_after_grace_rejected() {
     let st = pro::status().expect("status must resolve offline");
     assert!(!st.is_pro, "lapsed offline license must NOT stay pro");
     let eff = billing::get_effective_state().expect("billing state offline");
-    assert!(!eff.is_pro, "billing state must be free after the grace period");
+    assert!(
+        !eff.is_pro,
+        "billing state must be free after the grace period"
+    );
     assert_eq!(eff.tier, "free");
     catable_core::vault::mark_locked();
     unredirect_env();
@@ -724,14 +723,18 @@ fn t8_checkout_poll_signout() {
         chk.checkout_id
     );
     assert!(
-        chk.checkout_url.contains("/products/catable?plan=pro-monthly"),
+        chk.checkout_url
+            .contains("/products/catable?plan=pro-monthly"),
         "url: {}",
         chk.checkout_url
     );
     assert_eq!(chk.completion_mode, "poll");
     // Offline: status() not pro, sync fails → "pending" (never falsely "paid")
     let state = billing::poll_checkout(&chk.checkout_id).expect("poll offline");
-    assert_eq!(state, "pending", "unreachable server must report pending, got {state}");
+    assert_eq!(
+        state, "pending",
+        "unreachable server must report pending, got {state}"
+    );
     // sign_out must clear local state even when the server is unreachable
     billing::sign_out().expect("sign_out clears local state offline");
     let st = pro::status().expect("status after signout");
@@ -753,7 +756,9 @@ fn t9_activate_license_key_offline() {
     assert!(st.is_pro, "well-formed key must activate pro locally");
     assert_eq!(st.plan.as_deref(), Some("pro"), "plan: {:?}", st.plan);
     // The offline fallback license file that activation persists
-    let lic = license_local::load_license("catable").expect("load license").expect("license");
+    let lic = license_local::load_license("catable")
+        .expect("load license")
+        .expect("license");
     assert_eq!(lic.key, CATB_KEY);
     catable_core::vault::mark_locked();
     unredirect_env();
@@ -774,13 +779,9 @@ fn t10_bad_license_key_rejected() {
     let err = billing::activate_license("CATB99-A1B2C3-9").expect_err("bad checksum must fail");
     let e: &CatermError = &err;
     assert_eq!(e.code(), "CAT-PRO-000");
-    assert!(
-        e.to_string().contains("INVALID_CHECKSUM"),
-        "got: {e}"
-    );
+    assert!(e.to_string().contains("INVALID_CHECKSUM"), "got: {e}");
     // Wrong format entirely
-    let err2 = billing::activate_license("NOT-A-KEY")
-        .expect_err("garbage key must fail");
+    let err2 = billing::activate_license("NOT-A-KEY").expect_err("garbage key must fail");
     assert!(
         err2.to_string().contains("INVALID_LICENSE_KEY"),
         "got: {err2}"

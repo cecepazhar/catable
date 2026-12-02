@@ -4,7 +4,7 @@
 //! This module persists it locally so every subsequent `is_pro()` check
 //! works without network.
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -13,7 +13,7 @@ pub struct LocalLicense {
     pub key: String,
     pub product: String,
     pub tier: String,
-    pub expires_at: i64,   // 0 means lifetime
+    pub expires_at: i64, // 0 means lifetime
 }
 
 fn license_path(app: &str) -> Result<PathBuf> {

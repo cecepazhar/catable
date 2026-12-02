@@ -22,7 +22,12 @@ pub struct ServiceProgress {
 
 impl ServiceProgress {
     pub fn msg(phase: &'static str, message: impl Into<String>) -> Self {
-        Self { phase, done: 0, total: 0, message: message.into() }
+        Self {
+            phase,
+            done: 0,
+            total: 0,
+            message: message.into(),
+        }
     }
 }
 
@@ -39,9 +44,24 @@ pub fn is_installed(install_dir: &Path) -> bool {
 
 /// Skip bulky, unused parts of vendor archives (GUI tools, docs, debug symbols).
 fn skip_entry(rel: &Path) -> bool {
-    let s = rel.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
-    const SKIP_DIRS: &[&str] = &["pgadmin 4/", "stackbuilder/", "/doc/", "/docs/", "/include/", "/symbols/", "/mysql-test/", "/sql-bench/"];
-    if SKIP_DIRS.iter().any(|d| s.contains(d) || s.starts_with(d.trim_start_matches('/'))) {
+    let s = rel
+        .to_string_lossy()
+        .replace('\\', "/")
+        .to_ascii_lowercase();
+    const SKIP_DIRS: &[&str] = &[
+        "pgadmin 4/",
+        "stackbuilder/",
+        "/doc/",
+        "/docs/",
+        "/include/",
+        "/symbols/",
+        "/mysql-test/",
+        "/sql-bench/",
+    ];
+    if SKIP_DIRS
+        .iter()
+        .any(|d| s.contains(d) || s.starts_with(d.trim_start_matches('/')))
+    {
         return true;
     }
     s.ends_with(".pdb") || s.ends_with(".lib") && s.contains("/lib/") && !s.contains("plugin")
@@ -86,12 +106,20 @@ pub fn ensure_installed(
         let _ = std::fs::remove_dir_all(install_dir);
         return Err(e);
     }
-    std::fs::write(install_dir.join(MARKER), rel.url).map_err(|e| CatableError::Io(e.to_string()))?;
+    std::fs::write(install_dir.join(MARKER), rel.url)
+        .map_err(|e| CatableError::Io(e.to_string()))?;
     Ok(())
 }
 
-fn download(rel: &EngineRelease, dest: &Path, progress: ProgressFn<'_>) -> Result<(), CatableError> {
-    progress(ServiceProgress::msg("download", format!("Connecting to {}", host_of(rel.url))));
+fn download(
+    rel: &EngineRelease,
+    dest: &Path,
+    progress: ProgressFn<'_>,
+) -> Result<(), CatableError> {
+    progress(ServiceProgress::msg(
+        "download",
+        format!("Connecting to {}", host_of(rel.url)),
+    ));
     let resp = ureq::get(rel.url)
         .header("User-Agent", concat!("CATable/", env!("CARGO_PKG_VERSION")))
         .call()
@@ -119,7 +147,8 @@ fn download(rel: &EngineRelease, dest: &Path, progress: ProgressFn<'_>) -> Resul
         if n == 0 {
             break;
         }
-        out.write_all(&buf[..n]).map_err(|e| CatableError::Io(e.to_string()))?;
+        out.write_all(&buf[..n])
+            .map_err(|e| CatableError::Io(e.to_string()))?;
         done += n as u64;
         if last.elapsed() >= Duration::from_millis(150) {
             last = Instant::now();
@@ -132,12 +161,20 @@ fn download(rel: &EngineRelease, dest: &Path, progress: ProgressFn<'_>) -> Resul
         }
     }
     out.flush().map_err(|e| CatableError::Io(e.to_string()))?;
-    progress(ServiceProgress { phase: "download", done, total: done.max(total), message: "Download complete".into() });
+    progress(ServiceProgress {
+        phase: "download",
+        done,
+        total: done.max(total),
+        message: "Download complete".into(),
+    });
     Ok(())
 }
 
 fn host_of(url: &str) -> &str {
-    url.trim_start_matches("https://").split('/').next().unwrap_or(url)
+    url.trim_start_matches("https://")
+        .split('/')
+        .next()
+        .unwrap_or(url)
 }
 
 fn extract_zip(archive: &Path, dest: &Path, progress: ProgressFn<'_>) -> Result<(), CatableError> {
@@ -182,7 +219,12 @@ fn extract_zip(archive: &Path, dest: &Path, progress: ProgressFn<'_>) -> Result<
             });
         }
     }
-    progress(ServiceProgress { phase: "extract", done: total, total, message: "Extraction complete".into() });
+    progress(ServiceProgress {
+        phase: "extract",
+        done: total,
+        total,
+        message: "Extraction complete".into(),
+    });
     Ok(())
 }
 
@@ -195,7 +237,7 @@ pub fn find_exe(root: &Path, names: &[&str]) -> Option<PathBuf> {
             let p = e.path();
             if p.is_file() {
                 let n = e.file_name().to_string_lossy().to_ascii_lowercase();
-                if names.iter().any(|x| *x == n) {
+                if names.contains(&n) {
                     return Some(p);
                 }
             }
@@ -204,12 +246,19 @@ pub fn find_exe(root: &Path, names: &[&str]) -> Option<PathBuf> {
             return None;
         }
         // Prefer `bin` folders first for speed.
-        let mut dirs: Vec<PathBuf> = entries.iter().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        let mut dirs: Vec<PathBuf> = entries
+            .iter()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
         dirs.sort_by_key(|p| !p.ends_with("bin"));
         dirs.into_iter().find_map(|d| walk(&d, names, depth - 1))
     }
     let suffix = if cfg!(windows) { ".exe" } else { "" };
-    let names: Vec<String> = names.iter().map(|n| format!("{n}{suffix}").to_ascii_lowercase()).collect();
+    let names: Vec<String> = names
+        .iter()
+        .map(|n| format!("{n}{suffix}").to_ascii_lowercase())
+        .collect();
     walk(root, &names, 4)
 }
 
@@ -223,7 +272,11 @@ mod tests {
         assert!(skip_entry(Path::new("pgsql/doc/postgresql/html/a.html")));
         assert!(skip_entry(Path::new("mysql-8.4.5-winx64/bin/mysqld.pdb")));
         assert!(!skip_entry(Path::new("pgsql/bin/postgres.exe")));
-        assert!(!skip_entry(Path::new("mysql-8.4.5-winx64/lib/plugin/auth.dll")));
-        assert!(!skip_entry(Path::new("mysql-8.4.5-winx64/share/english/errmsg.sys")));
+        assert!(!skip_entry(Path::new(
+            "mysql-8.4.5-winx64/lib/plugin/auth.dll"
+        )));
+        assert!(!skip_entry(Path::new(
+            "mysql-8.4.5-winx64/share/english/errmsg.sys"
+        )));
     }
 }

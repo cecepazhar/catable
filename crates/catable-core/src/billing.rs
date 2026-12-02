@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EntitlementState {
-    pub tier: String, // "free" | "pro" | "pro_grace" | "free_needs_online_check"
+    pub tier: String,         // "free" | "pro" | "pro_grace" | "free_needs_online_check"
     pub billing_type: String, // "free" | "monthly" | "yearly" | "lifetime"
     pub is_pro: bool,
     pub expires_at: Option<String>,
@@ -37,9 +37,10 @@ pub fn get_effective_state() -> Result<EntitlementState, CatermError> {
     let st = pro::status()?;
     if st.is_pro {
         let (expires_at, billing_type) = match &st.entitlement {
-            pro::Entitlement::Valid { expires_at, tier, .. } => {
-                let dt = chrono::DateTime::from_timestamp(*expires_at, 0)
-                    .map(|d| d.to_rfc3339());
+            pro::Entitlement::Valid {
+                expires_at, tier, ..
+            } => {
+                let dt = chrono::DateTime::from_timestamp(*expires_at, 0).map(|d| d.to_rfc3339());
                 let b_type = if *expires_at > 2000000000 {
                     "lifetime".to_string()
                 } else if tier == "team" {

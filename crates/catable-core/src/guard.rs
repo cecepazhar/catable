@@ -873,12 +873,22 @@ UPDATE t SET a = 1",
     #[test]
     fn insert_on_conflict_is_blocked_on_read_only() {
         assert_eq!(
-            risk(Postgres, DEV, true, "INSERT INTO t VALUES (1) ON CONFLICT DO NOTHING"),
+            risk(
+                Postgres,
+                DEV,
+                true,
+                "INSERT INTO t VALUES (1) ON CONFLICT DO NOTHING"
+            ),
             QueryRisk::Blocked,
             "read-only: INSERT ON CONFLICT"
         );
         assert_eq!(
-            risk(Mysql, DEV, true, "INSERT INTO t VALUES (1) ON DUPLICATE KEY UPDATE a = 1"),
+            risk(
+                Mysql,
+                DEV,
+                true,
+                "INSERT INTO t VALUES (1) ON DUPLICATE KEY UPDATE a = 1"
+            ),
             QueryRisk::Blocked,
             "read-only: ON DUPLICATE KEY UPDATE"
         );
@@ -935,7 +945,12 @@ UPDATE t SET a = 1",
     #[test]
     fn delete_using_is_blocked_on_read_only() {
         assert_eq!(
-            risk(Postgres, DEV, true, "DELETE FROM t USING o WHERE t.id = o.id"),
+            risk(
+                Postgres,
+                DEV,
+                true,
+                "DELETE FROM t USING o WHERE t.id = o.id"
+            ),
             QueryRisk::Blocked,
             "read-only: DELETE USING"
         );
@@ -950,12 +965,22 @@ UPDATE t SET a = 1",
     #[test]
     fn multi_statement_inserts_on_production() {
         assert_eq!(
-            risk(Mysql, PROD, false, "INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)"),
+            risk(
+                Mysql,
+                PROD,
+                false,
+                "INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)"
+            ),
             QueryRisk::Warning,
             "production: bounded INSERTs are Warnings, not Safe"
         );
         assert_eq!(
-            risk(Mysql, DEV, true, "INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)"),
+            risk(
+                Mysql,
+                DEV,
+                true,
+                "INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)"
+            ),
             QueryRisk::Blocked,
             "read-only: multi INSERT"
         );

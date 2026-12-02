@@ -1,6 +1,6 @@
 use crate::connection::{ConnectionConfig, DriverKind};
 use crate::error::CatableError;
-use crate::executor::{ConnectionTestResult, QueryResult, TableInfo, TableColumnInfo};
+use crate::executor::{ConnectionTestResult, QueryResult, TableColumnInfo, TableInfo};
 use crate::guard::GuardVerdict;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -98,7 +98,9 @@ impl DriverRegistry {
     }
 
     /// Lists tables and their columns for a DuckDB database file asynchronously.
-    pub async fn list_tables_duckdb(conn: &ConnectionConfig) -> Result<Vec<TableInfo>, CatableError> {
+    pub async fn list_tables_duckdb(
+        conn: &ConnectionConfig,
+    ) -> Result<Vec<TableInfo>, CatableError> {
         let db = Self::open_duckdb(conn)?;
 
         let mut stmt = db
@@ -132,7 +134,8 @@ impl DriverRegistry {
 
         // Primary-key columns come from DuckDB's constraint catalog. Best effort: if the catalog
         // query is unavailable the columns are simply not flagged.
-        let mut pk_cols: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+        let mut pk_cols: std::collections::HashSet<(String, String)> =
+            std::collections::HashSet::new();
         if let Ok(mut pk_stmt) = db.prepare(
             "SELECT table_name, unnest(constraint_column_names) \
              FROM duckdb_constraints() \
@@ -150,13 +153,15 @@ impl DriverRegistry {
 
         for (table_name, column_name, data_type, is_pk, not_null) in raw_cols {
             let is_pk = is_pk || pk_cols.contains(&(table_name.clone(), column_name.clone()));
-            let entry = table_map.entry(table_name.clone()).or_insert_with(|| TableInfo {
-                name: table_name.clone(),
-                table_type: "table".into(),
-                columns: vec![],
-                row_count: 0,
-                schema: None,
-            });
+            let entry = table_map
+                .entry(table_name.clone())
+                .or_insert_with(|| TableInfo {
+                    name: table_name.clone(),
+                    table_type: "table".into(),
+                    columns: vec![],
+                    row_count: 0,
+                    schema: None,
+                });
             entry.columns.push(TableColumnInfo {
                 name: column_name,
                 data_type,
@@ -166,12 +171,14 @@ impl DriverRegistry {
         }
 
         for info in table_map.values_mut() {
-            let count_sql =
-                format!("SELECT COUNT(*) FROM \"{}\"", info.name.replace('"', "\"\""));
-            if let Ok(mut count_stmt) = db.prepare(&count_sql) {
-                if let Ok(count) = count_stmt.query_row([], |r| r.get::<_, i64>(0)) {
-                    info.row_count = count.max(0) as u64;
-                }
+            let count_sql = format!(
+                "SELECT COUNT(*) FROM \"{}\"",
+                info.name.replace('"', "\"\"")
+            );
+            if let Ok(mut count_stmt) = db.prepare(&count_sql)
+                && let Ok(count) = count_stmt.query_row([], |r| r.get::<_, i64>(0))
+            {
+                info.row_count = count.max(0) as u64;
             }
         }
 
@@ -179,7 +186,9 @@ impl DriverRegistry {
     }
 
     /// Public alias for DuckDB table listing matching query runner conventions.
-    pub async fn list_tables_async(conn: &ConnectionConfig) -> Result<Vec<TableInfo>, CatableError> {
+    pub async fn list_tables_async(
+        conn: &ConnectionConfig,
+    ) -> Result<Vec<TableInfo>, CatableError> {
         Self::list_tables_duckdb(conn).await
     }
 
@@ -207,8 +216,9 @@ impl DriverRegistry {
 
         let trimmed = sql.trim();
         let upper = trimmed.to_uppercase();
-        let is_select =
-            upper.starts_with("SELECT") || upper.starts_with("WITH") || upper.starts_with("EXPLAIN");
+        let is_select = upper.starts_with("SELECT")
+            || upper.starts_with("WITH")
+            || upper.starts_with("EXPLAIN");
 
         if is_select {
             let mut stmt = match db.prepare(trimmed) {
@@ -241,7 +251,8 @@ impl DriverRegistry {
                 }
             };
             // The result schema is only available once the statement has run.
-            let col_names: Vec<String> = rows.as_ref().map(|s| s.column_names()).unwrap_or_default();
+            let col_names: Vec<String> =
+                rows.as_ref().map(|s| s.column_names()).unwrap_or_default();
             let col_count = col_names.len();
 
             let mut rows_out = Vec::new();
@@ -310,10 +321,7 @@ impl DriverRegistry {
     }
 
     /// Public alias for DuckDB query execution matching query runner conventions.
-    pub async fn execute_query_async(
-        conn: &ConnectionConfig,
-        sql: &str,
-    ) -> QueryResult {
+    pub async fn execute_query_async(conn: &ConnectionConfig, sql: &str) -> QueryResult {
         let start = Instant::now();
         let verdict = crate::guard::GuardrailEngine::evaluate(sql, conn);
         if verdict.risk == crate::guard::QueryRisk::Blocked {
@@ -337,7 +345,9 @@ impl DriverRegistry {
     // Redis — key-value browsing (GET/SET/HGET/HSET/HGETALL) + PING
     // -------------------------------------------------------------------
 
-    fn redis_builder(conn: &ConnectionConfig) -> Result<redis_async::client::ConnectionBuilder, CatableError> {
+    fn redis_builder(
+        conn: &ConnectionConfig,
+    ) -> Result<redis_async::client::ConnectionBuilder, CatableError> {
         let mut b = redis_async::client::ConnectionBuilder::new(&conn.host, conn.effective_port())
             .map_err(|e| CatableError::Driver {
                 driver: "redis".into(),
@@ -356,12 +366,10 @@ impl DriverRegistry {
         conn: &ConnectionConfig,
     ) -> Result<redis_async::client::PairedConnection, CatableError> {
         let b = Self::redis_builder(conn)?;
-        b.paired_connect()
-            .await
-            .map_err(|e| CatableError::Driver {
-                driver: "redis".into(),
-                message: e.to_string(),
-            })
+        b.paired_connect().await.map_err(|e| CatableError::Driver {
+            driver: "redis".into(),
+            message: e.to_string(),
+        })
     }
 
     /// Connects to a Redis server and performs a PING test.
@@ -370,7 +378,10 @@ impl DriverRegistry {
         let addr = format!("redis://{}:{}", conn.host, conn.effective_port());
 
         match Self::redis_paired(conn).await {
-            Ok(client) => match client.send::<redis_async::resp::RespValue>(redis_cmd(&["PING"])).await {
+            Ok(client) => match client
+                .send::<redis_async::resp::RespValue>(redis_cmd(&["PING"]))
+                .await
+            {
                 Ok(_) => ConnectionTestResult {
                     error_kind: None,
                     success: true,
@@ -427,24 +438,34 @@ impl DriverRegistry {
     }
 
     /// Gets a single Redis key's string value (GET command).
-    pub async fn get_redis_key(conn: &ConnectionConfig, key: &str) -> Result<Option<String>, CatableError> {
+    pub async fn get_redis_key(
+        conn: &ConnectionConfig,
+        key: &str,
+    ) -> Result<Option<String>, CatableError> {
         let client = Self::redis_paired(conn).await?;
-        let resp = client
-            .send(redis_cmd(&["GET", key]))
-            .await
-            .map_err(|e| CatableError::Driver {
-                driver: "redis".into(),
-                message: e.to_string(),
-            })?;
+        let resp =
+            client
+                .send(redis_cmd(&["GET", key]))
+                .await
+                .map_err(|e| CatableError::Driver {
+                    driver: "redis".into(),
+                    message: e.to_string(),
+                })?;
         match resp {
-            redis_async::resp::RespValue::BulkString(b) => Ok(Some(String::from_utf8_lossy(&b).into_owned())),
+            redis_async::resp::RespValue::BulkString(b) => {
+                Ok(Some(String::from_utf8_lossy(&b).into_owned()))
+            }
             redis_async::resp::RespValue::Nil => Ok(None),
             _ => Ok(None),
         }
     }
 
     /// Sets a Redis key to a string value (SET command).
-    pub async fn set_redis_key(conn: &ConnectionConfig, key: &str, value: &str) -> Result<(), CatableError> {
+    pub async fn set_redis_key(
+        conn: &ConnectionConfig,
+        key: &str,
+        value: &str,
+    ) -> Result<(), CatableError> {
         let client = Self::redis_paired(conn).await?;
         let _: redis_async::resp::RespValue = client
             .send(redis_cmd(&["SET", key, value]))
@@ -471,7 +492,9 @@ impl DriverRegistry {
                 message: e.to_string(),
             })?;
         match resp {
-            redis_async::resp::RespValue::BulkString(b) => Ok(Some(String::from_utf8_lossy(&b).into_owned())),
+            redis_async::resp::RespValue::BulkString(b) => {
+                Ok(Some(String::from_utf8_lossy(&b).into_owned()))
+            }
             redis_async::resp::RespValue::Nil => Ok(None),
             _ => Ok(None),
         }
@@ -578,7 +601,7 @@ pub async fn test_connection(conn: &ConnectionConfig) -> ConnectionTestResult {
 async fn test_connection_impl(conn: &ConnectionConfig) -> ConnectionTestResult {
     let start = Instant::now();
 
-    let (effective_conn, _tunnel) = if conn.ssh_tunnel.as_ref().map_or(false, |t| t.enabled) {
+    let (effective_conn, _tunnel) = if conn.ssh_tunnel.as_ref().is_some_and(|t| t.enabled) {
         match crate::tunnel::open_tunnel_async(conn).await {
             Ok(tun) => {
                 let mut c = conn.clone();
@@ -602,42 +625,40 @@ async fn test_connection_impl(conn: &ConnectionConfig) -> ConnectionTestResult {
     let conn = &effective_conn;
 
     match conn.driver {
-        DriverKind::Sqlite => {
-            match crate::executor::QueryExecutor::resolve_sqlite_path(conn) {
-                Ok(path) => match rusqlite::Connection::open(&path) {
-                    Ok(sqlite_conn) => {
-                        let ver: String = sqlite_conn
-                            .query_row("SELECT sqlite_version()", [], |r| r.get(0))
-                            .unwrap_or_else(|_| "3.x".into());
-                        let latency = start.elapsed().as_millis() as u64;
-                        ConnectionTestResult {
-                            error_kind: None,
-                            success: true,
-                            server_version: format!("SQLite v{}", ver),
-                            latency_ms: latency,
-                            message: format!(
-                                "Successfully verified SQLite database at {:?}",
-                                path.file_name().unwrap_or_default()
-                            ),
-                        }
-                    }
-                    Err(e) => ConnectionTestResult {
+        DriverKind::Sqlite => match crate::executor::QueryExecutor::resolve_sqlite_path(conn) {
+            Ok(path) => match rusqlite::Connection::open(&path) {
+                Ok(sqlite_conn) => {
+                    let ver: String = sqlite_conn
+                        .query_row("SELECT sqlite_version()", [], |r| r.get(0))
+                        .unwrap_or_else(|_| "3.x".into());
+                    let latency = start.elapsed().as_millis() as u64;
+                    ConnectionTestResult {
                         error_kind: None,
-                        success: false,
-                        server_version: "Unknown".into(),
-                        latency_ms: start.elapsed().as_millis() as u64,
-                        message: format!("SQLite open failed: {}", e),
-                    },
-                },
+                        success: true,
+                        server_version: format!("SQLite v{}", ver),
+                        latency_ms: latency,
+                        message: format!(
+                            "Successfully verified SQLite database at {:?}",
+                            path.file_name().unwrap_or_default()
+                        ),
+                    }
+                }
                 Err(e) => ConnectionTestResult {
                     error_kind: None,
                     success: false,
                     server_version: "Unknown".into(),
                     latency_ms: start.elapsed().as_millis() as u64,
-                    message: format!("Path resolution failed: {}", e),
+                    message: format!("SQLite open failed: {}", e),
                 },
-            }
-        }
+            },
+            Err(e) => ConnectionTestResult {
+                error_kind: None,
+                success: false,
+                server_version: "Unknown".into(),
+                latency_ms: start.elapsed().as_millis() as u64,
+                message: format!("Path resolution failed: {}", e),
+            },
+        },
         DriverKind::Postgres => {
             if conn.host.trim().is_empty() {
                 return ConnectionTestResult {
@@ -700,7 +721,10 @@ async fn test_connection_impl(conn: &ConnectionConfig) -> ConnectionTestResult {
                                         Ok(client)
                                     }
                                     Ok(Err(tls_err)) => Err(tls_err.to_string()),
-                                    Err(_) => Err(format!("Connection timed out after {}s", conn.connect_timeout().as_secs())),
+                                    Err(_) => Err(format!(
+                                        "Connection timed out after {}s",
+                                        conn.connect_timeout().as_secs()
+                                    )),
                                 }
                             }
                             Err(e) => Err(format!("TLS setup failed: {}", e)),
@@ -709,7 +733,10 @@ async fn test_connection_impl(conn: &ConnectionConfig) -> ConnectionTestResult {
                         Err(err.to_string())
                     }
                 }
-                Err(_) => Err(format!("Connection timed out after {}s", conn.connect_timeout().as_secs())),
+                Err(_) => Err(format!(
+                    "Connection timed out after {}s",
+                    conn.connect_timeout().as_secs()
+                )),
             };
 
             match client_res {
@@ -779,7 +806,10 @@ async fn test_connection_impl(conn: &ConnectionConfig) -> ConnectionTestResult {
             };
             match tokio::time::timeout(conn.connect_timeout(), mysql_async::Conn::new(opts)).await {
                 Ok(Ok(mut mysql_conn)) => {
-                    match mysql_conn.query_first::<String, _>("SELECT version()").await {
+                    match mysql_conn
+                        .query_first::<String, _>("SELECT version()")
+                        .await
+                    {
                         Ok(Some(ver)) => {
                             let latency = start.elapsed().as_millis() as u64;
                             let kind = if conn.driver == DriverKind::MariaDb {
@@ -832,50 +862,52 @@ async fn test_connection_impl(conn: &ConnectionConfig) -> ConnectionTestResult {
                     success: false,
                     server_version: "Unknown".into(),
                     latency_ms: start.elapsed().as_millis() as u64,
-                    message: format!("{} connection timed out after {}s", driver_name, conn.connect_timeout().as_secs()),
+                    message: format!(
+                        "{} connection timed out after {}s",
+                        driver_name,
+                        conn.connect_timeout().as_secs()
+                    ),
                 },
             }
         }
-        DriverKind::DuckDb => {
-            match DriverRegistry::resolve_duckdb_path(conn) {
-                Ok(path) => {
-                    let cfg = if conn.read_only {
-                        duckdb::Config::default()
-                            .access_mode(duckdb::AccessMode::ReadOnly)
-                            .ok()
-                            .unwrap_or_default()
-                    } else {
-                        duckdb::Config::default()
-                    };
-                    match duckdb::Connection::open_with_flags(&path, cfg) {
-                        Ok(_) => ConnectionTestResult {
-                            error_kind: None,
-                            success: true,
-                            server_version: "DuckDB (local engine)".into(),
-                            latency_ms: start.elapsed().as_millis() as u64,
-                            message: format!(
-                                "DuckDB local storage engine ready at {:?}",
-                                path.file_name().unwrap_or_default()
-                            ),
-                        },
-                        Err(e) => ConnectionTestResult {
-                            error_kind: None,
-                            success: false,
-                            server_version: "Unknown".into(),
-                            latency_ms: start.elapsed().as_millis() as u64,
-                            message: format!("DuckDB open failed: {}", e),
-                        },
-                    }
+        DriverKind::DuckDb => match DriverRegistry::resolve_duckdb_path(conn) {
+            Ok(path) => {
+                let cfg = if conn.read_only {
+                    duckdb::Config::default()
+                        .access_mode(duckdb::AccessMode::ReadOnly)
+                        .ok()
+                        .unwrap_or_default()
+                } else {
+                    duckdb::Config::default()
+                };
+                match duckdb::Connection::open_with_flags(&path, cfg) {
+                    Ok(_) => ConnectionTestResult {
+                        error_kind: None,
+                        success: true,
+                        server_version: "DuckDB (local engine)".into(),
+                        latency_ms: start.elapsed().as_millis() as u64,
+                        message: format!(
+                            "DuckDB local storage engine ready at {:?}",
+                            path.file_name().unwrap_or_default()
+                        ),
+                    },
+                    Err(e) => ConnectionTestResult {
+                        error_kind: None,
+                        success: false,
+                        server_version: "Unknown".into(),
+                        latency_ms: start.elapsed().as_millis() as u64,
+                        message: format!("DuckDB open failed: {}", e),
+                    },
                 }
-                Err(e) => ConnectionTestResult {
-                    error_kind: None,
-                    success: false,
-                    server_version: "Unknown".into(),
-                    latency_ms: start.elapsed().as_millis() as u64,
-                    message: format!("DuckDB path resolution failed: {}", e),
-                },
             }
-        }
+            Err(e) => ConnectionTestResult {
+                error_kind: None,
+                success: false,
+                server_version: "Unknown".into(),
+                latency_ms: start.elapsed().as_millis() as u64,
+                message: format!("DuckDB path resolution failed: {}", e),
+            },
+        },
         DriverKind::Redis => DriverRegistry::test_redis_ping(conn).await,
     }
 }
@@ -905,7 +937,10 @@ mod tests {
         ] {
             let caps = DriverRegistry::capabilities(driver);
             for missing in ["cancel_query", "explain_visual", "alter_table"] {
-                assert!(!caps.contains(missing), "{driver:?} must not advertise `{missing}`");
+                assert!(
+                    !caps.contains(missing),
+                    "{driver:?} must not advertise `{missing}`"
+                );
             }
             // `inline_edit` is advertised exactly where Session::apply_changes works.
             assert_eq!(
@@ -929,8 +964,16 @@ mod tests {
             .unwrap();
         }
         let tables = DriverRegistry::list_tables_duckdb(&conn).await.unwrap();
-        let t = tables.iter().find(|t| t.name == "t").expect("table t is listed");
-        let pk: Vec<&str> = t.columns.iter().filter(|c| c.is_pk).map(|c| c.name.as_str()).collect();
+        let t = tables
+            .iter()
+            .find(|t| t.name == "t")
+            .expect("table t is listed");
+        let pk: Vec<&str> = t
+            .columns
+            .iter()
+            .filter(|c| c.is_pk)
+            .map(|c| c.name.as_str())
+            .collect();
         assert_eq!(pk, vec!["id"], "only the PRIMARY KEY column is flagged");
         let name = t.columns.iter().find(|c| c.name == "name").unwrap();
         assert!(name.not_null);
@@ -990,7 +1033,11 @@ mod tests {
         assert!(tables.iter().any(|t| t.name == "t1"));
 
         let res = test_connection(&conn).await;
-        assert!(res.success, "duckdb test_connection failed: {}", res.message);
+        assert!(
+            res.success,
+            "duckdb test_connection failed: {}",
+            res.message
+        );
 
         std::fs::remove_file(&tmp).ok();
     }
@@ -1009,29 +1056,54 @@ mod tests {
 
     #[tokio::test]
     async fn duckdb_read_only_blocks_writes() {
-        let tmp = std::env::temp_dir().join(format!(
-            "catable-duckdb-ro-{}.duckdb",
-            uuid::Uuid::now_v7()
-        ));
+        let tmp =
+            std::env::temp_dir().join(format!("catable-duckdb-ro-{}.duckdb", uuid::Uuid::now_v7()));
         // First create table with non-read-only
         {
             let conn_rw = duckdb_conn(&tmp.to_string_lossy(), false);
-            let verdict = crate::guard::GuardrailEngine::evaluate("CREATE TABLE t (id INT)", &conn_rw);
+            let verdict =
+                crate::guard::GuardrailEngine::evaluate("CREATE TABLE t (id INT)", &conn_rw);
             let start = Instant::now();
-            let _ = DriverRegistry::execute_query_duckdb(&conn_rw, "CREATE TABLE t (id INT)", verdict, start).await;
+            let _ = DriverRegistry::execute_query_duckdb(
+                &conn_rw,
+                "CREATE TABLE t (id INT)",
+                verdict,
+                start,
+            )
+            .await;
         }
 
         // Open read-only
         let conn_ro = duckdb_conn(&tmp.to_string_lossy(), true);
         let verdict = crate::guard::GuardrailEngine::evaluate("SELECT count(*) FROM t", &conn_ro);
         let start = Instant::now();
-        let res = DriverRegistry::execute_query_duckdb(&conn_ro, "SELECT count(*) FROM t", verdict, start).await;
-        assert!(res.error.is_none(), "read query on read-only failed: {:?}", res.error);
+        let res = DriverRegistry::execute_query_duckdb(
+            &conn_ro,
+            "SELECT count(*) FROM t",
+            verdict,
+            start,
+        )
+        .await;
+        assert!(
+            res.error.is_none(),
+            "read query on read-only failed: {:?}",
+            res.error
+        );
 
-        let verdict2 = crate::guard::GuardrailEngine::evaluate("INSERT INTO t VALUES (1)", &conn_ro);
+        let verdict2 =
+            crate::guard::GuardrailEngine::evaluate("INSERT INTO t VALUES (1)", &conn_ro);
         let start2 = Instant::now();
-        let res2 = DriverRegistry::execute_query_duckdb(&conn_ro, "INSERT INTO t VALUES (1)", verdict2, start2).await;
-        assert!(res2.error.is_some(), "write on read-only connection should fail");
+        let res2 = DriverRegistry::execute_query_duckdb(
+            &conn_ro,
+            "INSERT INTO t VALUES (1)",
+            verdict2,
+            start2,
+        )
+        .await;
+        assert!(
+            res2.error.is_some(),
+            "write on read-only connection should fail"
+        );
 
         std::fs::remove_file(&tmp).ok();
     }

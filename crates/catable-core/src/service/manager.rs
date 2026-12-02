@@ -2,12 +2,12 @@
 
 use crate::error::CatableError;
 use crate::service::catalog::{
-    engine_install_dir, find_release, log_path, DbService, EngineType, ServiceCatalog,
-    ServiceState, RELEASES,
+    DbService, EngineType, RELEASES, ServiceCatalog, ServiceState, engine_install_dir,
+    find_release, log_path,
 };
-use crate::service::download::{ensure_installed, is_installed, ProgressFn, ServiceProgress};
+use crate::service::download::{ProgressFn, ServiceProgress, ensure_installed, is_installed};
 use crate::service::launcher::{
-    create_default_database, init_data_dir, launch_service, stop_service, tail_log, StopResult,
+    StopResult, create_default_database, init_data_dir, launch_service, stop_service, tail_log,
 };
 use crate::service::monitor::is_port_open;
 use crate::service::port::port_is_free;
@@ -25,7 +25,9 @@ impl BusyGuard {
         let mut g = BUSY.lock();
         let set = g.get_or_insert_with(HashSet::new);
         if !set.insert(id.to_string()) {
-            return Err(CatableError::Io("Another operation is already running for this service".into()));
+            return Err(CatableError::Io(
+                "Another operation is already running for this service".into(),
+            ));
         }
         Ok(Self(id.to_string()))
     }
@@ -38,7 +40,10 @@ impl Drop for BusyGuard {
     }
 }
 fn is_busy(id: &str) -> bool {
-    BUSY.lock().as_ref().map(|s| s.contains(id)).unwrap_or(false)
+    BUSY.lock()
+        .as_ref()
+        .map(|s| s.contains(id))
+        .unwrap_or(false)
 }
 
 fn not_found(id: &str) -> CatableError {
@@ -84,17 +89,29 @@ pub fn create_service(
         return Err(CatableError::Io("Service name is required".into()));
     }
     if find_release(engine, version).is_none() {
-        return Err(CatableError::Io(format!("{engine} {version} is not available")));
+        return Err(CatableError::Io(format!(
+            "{engine} {version} is not available"
+        )));
     }
     if port < 1024 {
-        return Err(CatableError::Io("Port must be between 1024 and 65535".into()));
+        return Err(CatableError::Io(
+            "Port must be between 1024 and 65535".into(),
+        ));
     }
     ServiceCatalog::update(|cat| {
-        if cat.services.iter().any(|s| s.name.eq_ignore_ascii_case(name)) {
-            return Err(CatableError::Io(format!("A service named \"{name}\" already exists")));
+        if cat
+            .services
+            .iter()
+            .any(|s| s.name.eq_ignore_ascii_case(name))
+        {
+            return Err(CatableError::Io(format!(
+                "A service named \"{name}\" already exists"
+            )));
         }
         if cat.port_taken(port, None) {
-            return Err(CatableError::Io(format!("Port {port} is already assigned to another service")));
+            return Err(CatableError::Io(format!(
+                "Port {port} is already assigned to another service"
+            )));
         }
         let svc = cat.build_service(engine, version, name, port, auto_start)?;
         cat.services.push(svc.clone());
@@ -112,7 +129,12 @@ pub fn suggest_port(engine: EngineType) -> u16 {
     p
 }
 
-fn set_state(id: &str, state: ServiceState, pid: Option<u32>, err: Option<String>) -> Result<DbService, CatableError> {
+fn set_state(
+    id: &str,
+    state: ServiceState,
+    pid: Option<u32>,
+    err: Option<String>,
+) -> Result<DbService, CatableError> {
     ServiceCatalog::update(|cat| {
         let s = cat.get_mut(id).ok_or_else(|| not_found(id))?;
         s.state = state;
@@ -143,17 +165,24 @@ pub fn start(id: &str, progress: ProgressFn<'_>) -> Result<DbService, CatableErr
 }
 
 fn start_inner(svc: &DbService, progress: ProgressFn<'_>) -> Result<DbService, CatableError> {
-    let rel = find_release(svc.engine, &svc.version)
-        .ok_or_else(|| CatableError::Io(format!("{} {} is not available", svc.engine, svc.version)))?;
+    let rel = find_release(svc.engine, &svc.version).ok_or_else(|| {
+        CatableError::Io(format!("{} {} is not available", svc.engine, svc.version))
+    })?;
     ensure_installed(rel, &svc.bin_dir, &mut *progress)?;
     let fresh = init_data_dir(svc, &mut *progress)?;
     let lr = launch_service(svc, &mut *progress)?;
     if fresh {
-        progress(ServiceProgress::msg("init", format!("Creating database \"{}\"", svc.database)));
+        progress(ServiceProgress::msg(
+            "init",
+            format!("Creating database \"{}\"", svc.database),
+        ));
         create_default_database(svc);
     }
     let s = set_state(&svc.id, ServiceState::Running, Some(lr.pid), None)?;
-    progress(ServiceProgress::msg("ready", format!("{} is running on port {}", s.engine, s.port)));
+    progress(ServiceProgress::msg(
+        "ready",
+        format!("{} is running on port {}", s.engine, s.port),
+    ));
     Ok(s)
 }
 
@@ -163,7 +192,11 @@ pub fn stop(id: &str) -> Result<StopResult, CatableError> {
     set_state(id, ServiceState::Stopping, svc.pid, None)?;
     match stop_service(&svc) {
         Ok(r) => {
-            let state = if r.stopped { ServiceState::Stopped } else { ServiceState::Failing };
+            let state = if r.stopped {
+                ServiceState::Stopped
+            } else {
+                ServiceState::Failing
+            };
             let err = (!r.stopped).then(|| "Service did not stop cleanly".to_string());
             set_state(id, state, None, err)?;
             Ok(r)
@@ -224,20 +257,31 @@ pub fn get(id: &str) -> Result<DbService, CatableError> {
 }
 
 /// Edit name / port / auto-start. Port changes require the service to be stopped.
-pub fn update(id: &str, name: Option<String>, port: Option<u16>, auto_start: Option<bool>) -> Result<DbService, CatableError> {
+pub fn update(
+    id: &str,
+    name: Option<String>,
+    port: Option<u16>,
+    auto_start: Option<bool>,
+) -> Result<DbService, CatableError> {
     ServiceCatalog::update(|cat| {
         if let Some(p) = port {
             if p < 1024 {
-                return Err(CatableError::Io("Port must be between 1024 and 65535".into()));
+                return Err(CatableError::Io(
+                    "Port must be between 1024 and 65535".into(),
+                ));
             }
             if cat.port_taken(p, Some(id)) {
-                return Err(CatableError::Io(format!("Port {p} is already assigned to another service")));
+                return Err(CatableError::Io(format!(
+                    "Port {p} is already assigned to another service"
+                )));
             }
         }
         let s = cat.get_mut(id).ok_or_else(|| not_found(id))?;
         if let Some(p) = port {
             if p != s.port && s.state != ServiceState::Stopped && s.state != ServiceState::Failing {
-                return Err(CatableError::Io("Stop the service before changing its port".into()));
+                return Err(CatableError::Io(
+                    "Stop the service before changing its port".into(),
+                ));
             }
             s.port = p;
         }

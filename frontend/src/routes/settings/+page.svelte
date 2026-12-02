@@ -69,6 +69,7 @@
     if (!status?.signedIn) return null;
     const ent = status.entitlement;
     const lic = status.license;
+    if (!ent) return null;
     if (!status.keyConfigured) return { tone: 'amber', text: t('pro.account.stateKeyMissing') };
     if (ent.state === 'valid') {
       if (ent.tier === 'team') return { tone: 'sky', text: t('pro.account.stateTeamMember') };

@@ -794,7 +794,7 @@
 
       <!-- Bottom User Profile Card (CATerm Standard) -->
       <div class="p-2 border-t border-neutral-200 dark:border-neutral-800/80">
-        <ProfileMenu collapsed={isCollapsed} onLock={() => {}} onSignOut={() => {}} onOpenAbout={() => {}} />
+        <ProfileMenu collapsed={isCollapsed} onLock={() => {}} onSignOut={() => {}} />
       </div>
     </aside>
 

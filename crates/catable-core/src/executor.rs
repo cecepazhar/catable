@@ -2,7 +2,7 @@ use crate::connection::{ConnectionConfig, DriverKind};
 use crate::error::CatableError;
 use crate::guard::{GuardVerdict, GuardrailEngine, QueryRisk};
 use crate::paths::app_data_dir;
-use rusqlite::{params_from_iter, types::ValueRef, Connection};
+use rusqlite::{Connection, params_from_iter, types::ValueRef};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -56,8 +56,14 @@ pub struct QueryExecutor;
 /// Trims whitespace and the quotes Windows' "Copy as path" adds around a file path.
 pub fn clean_file_path(raw: &str) -> &str {
     let s = raw.trim();
-    let s = s.strip_prefix('"').and_then(|x| x.strip_suffix('"')).unwrap_or(s);
-    let s = s.strip_prefix('\'').and_then(|x| x.strip_suffix('\'')).unwrap_or(s);
+    let s = s
+        .strip_prefix('"')
+        .and_then(|x| x.strip_suffix('"'))
+        .unwrap_or(s);
+    let s = s
+        .strip_prefix('\'')
+        .and_then(|x| x.strip_suffix('\''))
+        .unwrap_or(s);
     s.trim()
 }
 
@@ -198,8 +204,10 @@ impl QueryExecutor {
     }
 
     /// Lists tables and columns for the connection asynchronously.
-    pub async fn list_tables_async(conn: &ConnectionConfig) -> Result<Vec<TableInfo>, CatableError> {
-        let (effective_conn, _tunnel) = if conn.ssh_tunnel.as_ref().map_or(false, |t| t.enabled) {
+    pub async fn list_tables_async(
+        conn: &ConnectionConfig,
+    ) -> Result<Vec<TableInfo>, CatableError> {
+        let (effective_conn, _tunnel) = if conn.ssh_tunnel.as_ref().is_some_and(|t| t.enabled) {
             match crate::tunnel::open_tunnel_async(conn).await {
                 Ok(tun) => {
                     let mut c = conn.clone();
@@ -260,7 +268,7 @@ impl QueryExecutor {
             };
         }
 
-        let (effective_conn, _tunnel) = if conn.ssh_tunnel.as_ref().map_or(false, |t| t.enabled) {
+        let (effective_conn, _tunnel) = if conn.ssh_tunnel.as_ref().is_some_and(|t| t.enabled) {
             match crate::tunnel::open_tunnel_async(conn).await {
                 Ok(tun) => {
                     let mut c = conn.clone();
@@ -343,9 +351,7 @@ impl QueryExecutor {
             .map_err(|e| CatableError::Vault(e.to_string()))?;
 
         let table_rows = stmt
-            .query_map([], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-            })
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
             .map_err(|e| CatableError::Vault(e.to_string()))?;
 
         let mut tables = Vec::new();
@@ -408,7 +414,7 @@ impl QueryExecutor {
                     duration_ms: start.elapsed().as_millis() as u64,
                     error: Some(format!("Failed to resolve database target: {}", e)),
                     guard_verdict: Some(verdict),
-                }
+                };
             }
         };
 
@@ -423,7 +429,7 @@ impl QueryExecutor {
                     duration_ms: start.elapsed().as_millis() as u64,
                     error: Some(format!("Database connection failed: {}", e)),
                     guard_verdict: Some(verdict),
-                }
+                };
             }
         };
 
@@ -446,7 +452,7 @@ impl QueryExecutor {
                         duration_ms: start.elapsed().as_millis() as u64,
                         error: Some(format!("SQL Syntax / Prepare Error: {}", e)),
                         guard_verdict: Some(verdict),
-                    }
+                    };
                 }
             };
 
@@ -470,7 +476,7 @@ impl QueryExecutor {
                         duration_ms: start.elapsed().as_millis() as u64,
                         error: Some(format!("Query Execution Error: {}", e)),
                         guard_verdict: Some(verdict),
-                    }
+                    };
                 }
             };
 
@@ -538,13 +544,13 @@ impl QueryExecutor {
     }
 }
 
-
-
 // ---------------------------------------------------------------------------
 // PostgreSQL Implementation
 // ---------------------------------------------------------------------------
 
-pub(crate) async fn connect_postgres(conn: &ConnectionConfig) -> Result<tokio_postgres::Client, CatableError> {
+pub(crate) async fn connect_postgres(
+    conn: &ConnectionConfig,
+) -> Result<tokio_postgres::Client, CatableError> {
     if conn.host.trim().is_empty() {
         return Err(CatableError::Driver {
             driver: "postgres".into(),
@@ -613,7 +619,10 @@ pub(crate) async fn connect_postgres(conn: &ConnectionConfig) -> Result<tokio_po
                     Err(_) => {
                         return Err(CatableError::Driver {
                             driver: "postgres".into(),
-                            message: format!("Connection timed out after {}s", conn.connect_timeout().as_secs()),
+                            message: format!(
+                                "Connection timed out after {}s",
+                                conn.connect_timeout().as_secs()
+                            ),
                         });
                     }
                 };
@@ -635,7 +644,10 @@ pub(crate) async fn connect_postgres(conn: &ConnectionConfig) -> Result<tokio_po
         }
         Err(_) => Err(CatableError::Driver {
             driver: "postgres".into(),
-            message: format!("Connection timed out after {}s", conn.connect_timeout().as_secs()),
+            message: format!(
+                "Connection timed out after {}s",
+                conn.connect_timeout().as_secs()
+            ),
         }),
     }
 }
@@ -649,8 +661,6 @@ async fn list_tables_postgres(conn: &ConnectionConfig) -> Result<Vec<TableInfo>,
 pub(crate) async fn describe_postgres(
     client: &tokio_postgres::Client,
 ) -> Result<Vec<TableInfo>, CatableError> {
-
-
     let table_rows = client
         .query(
             "SELECT table_schema, table_name, table_type \
@@ -722,12 +732,15 @@ pub(crate) async fn describe_postgres(
         let is_nullable: String = cr.get(4);
         let is_pk: bool = cr.get(5);
 
-        col_map.entry((schema, tbl)).or_default().push(TableColumnInfo {
-            name,
-            data_type,
-            is_pk,
-            not_null: is_nullable.to_uppercase() == "NO",
-        });
+        col_map
+            .entry((schema, tbl))
+            .or_default()
+            .push(TableColumnInfo {
+                name,
+                data_type,
+                is_pk,
+                not_null: is_nullable.to_uppercase() == "NO",
+            });
     }
 
     let mut tables = Vec::new();
@@ -977,7 +990,9 @@ fn pg_value_to_json(row: &tokio_postgres::Row, idx: usize) -> serde_json::Value 
 // MySQL / MariaDB Implementation
 // ---------------------------------------------------------------------------
 
-pub(crate) async fn connect_mysql(conn: &ConnectionConfig) -> Result<mysql_async::Conn, CatableError> {
+pub(crate) async fn connect_mysql(
+    conn: &ConnectionConfig,
+) -> Result<mysql_async::Conn, CatableError> {
     use mysql_async::prelude::Queryable;
 
     if conn.host.trim().is_empty() {
@@ -1009,32 +1024,38 @@ pub(crate) async fn connect_mysql(conn: &ConnectionConfig) -> Result<mysql_async
     }
 
     let opts: mysql_async::Opts = opts_builder.into();
-    let mut mysql_conn = match tokio::time::timeout(conn.connect_timeout(), mysql_async::Conn::new(opts)).await {
-        Ok(Ok(conn)) => conn,
-        Ok(Err(e)) => {
-            return Err(CatableError::Driver {
-                driver: if conn.driver == DriverKind::MariaDb {
-                    "mariadb".into()
-                } else {
-                    "mysql".into()
-                },
-                message: e.to_string(),
-            });
-        }
-        Err(_) => {
-            return Err(CatableError::Driver {
-                driver: if conn.driver == DriverKind::MariaDb {
-                    "mariadb".into()
-                } else {
-                    "mysql".into()
-                },
-                message: format!("Connection timed out after {}s", conn.connect_timeout().as_secs()),
-            });
-        }
-    };
+    let mut mysql_conn =
+        match tokio::time::timeout(conn.connect_timeout(), mysql_async::Conn::new(opts)).await {
+            Ok(Ok(conn)) => conn,
+            Ok(Err(e)) => {
+                return Err(CatableError::Driver {
+                    driver: if conn.driver == DriverKind::MariaDb {
+                        "mariadb".into()
+                    } else {
+                        "mysql".into()
+                    },
+                    message: e.to_string(),
+                });
+            }
+            Err(_) => {
+                return Err(CatableError::Driver {
+                    driver: if conn.driver == DriverKind::MariaDb {
+                        "mariadb".into()
+                    } else {
+                        "mysql".into()
+                    },
+                    message: format!(
+                        "Connection timed out after {}s",
+                        conn.connect_timeout().as_secs()
+                    ),
+                });
+            }
+        };
 
     if conn.read_only {
-        let _ = mysql_conn.query_drop("SET SESSION TRANSACTION READ ONLY").await;
+        let _ = mysql_conn
+            .query_drop("SET SESSION TRANSACTION READ ONLY")
+            .await;
     }
 
     Ok(mysql_conn)
@@ -1344,7 +1365,10 @@ mod tests {
 
     #[test]
     fn cleans_copy_as_path_quotes() {
-        assert_eq!(clean_file_path(r#""D:\GLESCOPE_DB\glescope_db.db3""#), r"D:\GLESCOPE_DB\glescope_db.db3");
+        assert_eq!(
+            clean_file_path(r#""D:\GLESCOPE_DB\glescope_db.db3""#),
+            r"D:\GLESCOPE_DB\glescope_db.db3"
+        );
         assert_eq!(clean_file_path("  'a.db'  "), "a.db");
         assert_eq!(clean_file_path("sandbox.db"), "sandbox.db");
     }
@@ -1352,9 +1376,13 @@ mod tests {
     #[test]
     fn missing_full_path_is_an_error_not_a_new_sample_db() {
         let mut conn = test_conn();
-        let missing = std::env::temp_dir().join("catable-definitely-missing").join("nope.db3");
+        let missing = std::env::temp_dir()
+            .join("catable-definitely-missing")
+            .join("nope.db3");
         conn.database = format!("\"{}\"", missing.display());
-        let err = QueryExecutor::resolve_sqlite_path(&conn).unwrap_err().to_string();
+        let err = QueryExecutor::resolve_sqlite_path(&conn)
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("Database file not found"), "{err}");
         assert!(!missing.exists());
     }
@@ -1364,7 +1392,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("catable-path-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("real.db3");
-        rusqlite::Connection::open(&file).unwrap().execute_batch("CREATE TABLE t(x)").unwrap();
+        rusqlite::Connection::open(&file)
+            .unwrap()
+            .execute_batch("CREATE TABLE t(x)")
+            .unwrap();
         let mut conn = test_conn();
         conn.database = format!("\"{}\"", file.display());
         assert_eq!(QueryExecutor::resolve_sqlite_path(&conn).unwrap(), file);

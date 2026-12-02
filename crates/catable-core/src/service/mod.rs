@@ -7,19 +7,19 @@
 mod catalog;
 mod download;
 mod launcher;
+mod manager;
 mod monitor;
 mod port;
-mod service;
 
 pub use catalog::{
-    find_release, sanitize_db_name, DbService, EngineRelease, EngineType, ServiceCatalog,
-    ServiceState, RELEASES,
+    DbService, EngineRelease, EngineType, RELEASES, ServiceCatalog, ServiceState, find_release,
+    sanitize_db_name,
 };
-pub use download::{find_exe, ServiceProgress};
+pub use download::{ServiceProgress, find_exe};
 pub use launcher::{LaunchResult, StopResult};
-pub use monitor::{is_port_open, probe_detail, probe_service, ProbeResult, ProbeState};
-pub use port::{find_free_port, port_is_free};
-pub use service::{
-    autostart, create_service, engine_versions, get, list, logs, remove, restart, start, stop,
-    stop_all, suggest_port, update, EngineVersionInfo,
+pub use manager::{
+    EngineVersionInfo, autostart, create_service, engine_versions, get, list, logs, remove,
+    restart, start, stop, stop_all, suggest_port, update,
 };
+pub use monitor::{ProbeResult, ProbeState, is_port_open, probe_detail, probe_service};
+pub use port::{find_free_port, port_is_free};

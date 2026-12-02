@@ -13,7 +13,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -39,7 +39,12 @@ fn now() -> i64 {
 
 // ── Offline License Helpers ─────────────────────────────────────────────────────
 
-fn save_local_license(key: &str, product: &str, tier: &str, expires_at: i64) -> Result<(), CatermError> {
+fn save_local_license(
+    key: &str,
+    product: &str,
+    tier: &str,
+    expires_at: i64,
+) -> Result<(), CatermError> {
     use crate::license_local::{LocalLicense, save_license};
     let lic = LocalLicense {
         key: key.to_string(),
@@ -47,7 +52,7 @@ fn save_local_license(key: &str, product: &str, tier: &str, expires_at: i64) -> 
         tier: tier.to_string(),
         expires_at,
     };
-    save_license("catable", &lic).map_err(|e| pro_err(&format!("LICENSE_SAVE_ERROR: {}", e)))
+    save_license("catable", &lic).map_err(|e| pro_err(format!("LICENSE_SAVE_ERROR: {}", e)))
 }
 
 fn load_local_license() -> Option<crate::license_local::LocalLicense> {
@@ -55,7 +60,7 @@ fn load_local_license() -> Option<crate::license_local::LocalLicense> {
 }
 
 fn is_local_license_valid() -> bool {
-    load_local_license().map_or(false, |lic| crate::license_local::is_license_valid(&lic))
+    load_local_license().is_some_and(|lic| crate::license_local::is_license_valid(&lic))
 }
 
 pub fn export_license_key() -> Result<String, CatermError> {
@@ -98,7 +103,8 @@ fn public_key(version: u32) -> Option<VerifyingKey> {
         // Debug: runtime override > compiled _V1/_V2 env > hardcoded fallback.
         // This order lets tests (and local dev) point at a specific key via
         // the runtime env var without needing a per-version build var.
-        const DEBUG_FALLBACK_V1: &str = "4aed277ac7b92ee58778d3c5233ebda741c652c753e3dae7127f367dbb58d92f";
+        const DEBUG_FALLBACK_V1: &str =
+            "4aed277ac7b92ee58778d3c5233ebda741c652c753e3dae7127f367dbb58d92f";
         let runtime = std::env::var("CATABLE_PRO_LICENSE_PUBKEY")
             .or_else(|_| std::env::var("CATERM_PRO_LICENSE_PUBKEY"))
             .ok();
@@ -113,7 +119,7 @@ fn public_key(version: u32) -> Option<VerifyingKey> {
         let hex_key = runtime
             .or_else(|| compiled.map(str::to_string))
             .or_else(|| fallback.map(|s| s.to_string()))?;
-        return from_hex(&hex_key);
+        from_hex(&hex_key)
     }
 
     #[cfg(not(debug_assertions))]
@@ -974,31 +980,29 @@ pub fn commit_pending() -> Result<bool, CatermError> {
         return Ok(true);
     }
     let conn = open_db()?;
-    if load_state(&conn)?.is_none() {
-        if let Some(cached) = read_pro_cache() {
-            let session = Session {
-                account: cached.account,
-                refresh_token: cached.refresh_token,
-                access_token: String::new(),
-                access_expires_at: 0,
-                license: cached.license,
-                token: cached.token.map(|(p, s, v)| SignedToken {
-                    payload: p,
-                    signature: s,
-                    key_version: v,
-                }),
-            };
-            save_session(&conn, &session)?;
-            return Ok(true);
-        }
+    if load_state(&conn)?.is_none()
+        && let Some(cached) = read_pro_cache()
+    {
+        let session = Session {
+            account: cached.account,
+            refresh_token: cached.refresh_token,
+            access_token: String::new(),
+            access_expires_at: 0,
+            license: cached.license,
+            token: cached.token.map(|(p, s, v)| SignedToken {
+                payload: p,
+                signature: s,
+                key_version: v,
+            }),
+        };
+        save_session(&conn, &session)?;
+        return Ok(true);
     }
     Ok(false)
 }
 
 pub fn is_pro() -> bool {
-    status()
-        .map(|s| s.is_pro)
-        .unwrap_or(false)
+    status().map(|s| s.is_pro).unwrap_or(false)
 }
 
 pub fn status() -> Result<ProStatus, CatermError> {
@@ -1093,13 +1097,11 @@ pub fn status() -> Result<ProStatus, CatermError> {
         // No DB state: fall back to the offline local license file so a device
         // that was previously activated keeps Pro access without a network.
         if is_local_license_valid() {
-            let lic = load_local_license().unwrap_or_else(|| {
-                crate::license_local::LocalLicense {
-                    key: String::new(),
-                    product: String::new(),
-                    tier: String::new(),
-                    expires_at: 0,
-                }
+            let lic = load_local_license().unwrap_or_else(|| crate::license_local::LocalLicense {
+                key: String::new(),
+                product: String::new(),
+                tier: String::new(),
+                expires_at: 0,
             });
             let is_lifetime = lic.tier == "99";
             return Ok(ProStatus {
@@ -1116,7 +1118,11 @@ pub fn status() -> Result<ProStatus, CatermError> {
                 entitlement: Entitlement::Valid {
                     tier: "pro".into(),
                     features: vec!["cloud_sync".into(), "ssh_bastion".into()],
-                    expires_at: if is_lifetime { i64::MAX } else { lic.expires_at },
+                    expires_at: if is_lifetime {
+                        i64::MAX
+                    } else {
+                        lic.expires_at
+                    },
                 },
                 last_sync_at: None,
                 key_configured: key_configured(),
@@ -1231,23 +1237,40 @@ pub fn activate_license_key(key: &str) -> Result<ProStatus, CatermError> {
 
     // New license format: CA[PRODUCT][TIER]-[RAND6]-[CK] (e.g., CATB99-A1B2C3-7)
     let parts: Vec<&str> = clean_key.split('-').collect();
-    if parts.len() != 3 { return Err(pro_err("INVALID_LICENSE_KEY_FORMAT")); }
+    if parts.len() != 3 {
+        return Err(pro_err("INVALID_LICENSE_KEY_FORMAT"));
+    }
     let prefix_tier = parts[0];
     let rand_part = parts[1];
     let ck_str = parts[2];
-    if prefix_tier.len() != 6 { return Err(pro_err("INVALID_LICENSE_KEY_FORMAT")); }
-    if rand_part.len() != 6 { return Err(pro_err("INVALID_LICENSE_KEY_FORMAT")); }
-    if ck_str.len() != 1 { return Err(pro_err("INVALID_LICENSE_KEY_FORMAT")); }
-    if !prefix_tier.starts_with("CA") { return Err(pro_err("INVALID_LICENSE_KEY")); }
+    if prefix_tier.len() != 6 {
+        return Err(pro_err("INVALID_LICENSE_KEY_FORMAT"));
+    }
+    if rand_part.len() != 6 {
+        return Err(pro_err("INVALID_LICENSE_KEY_FORMAT"));
+    }
+    if ck_str.len() != 1 {
+        return Err(pro_err("INVALID_LICENSE_KEY_FORMAT"));
+    }
+    if !prefix_tier.starts_with("CA") {
+        return Err(pro_err("INVALID_LICENSE_KEY"));
+    }
     let product = &prefix_tier[2..4];
     let tier = &prefix_tier[4..6];
-    let allowed = ["TM","MK","CD","SH","TB","PS","UI","AA","CF","CB"];
-    if !allowed.contains(&product) { return Err(pro_err("UNKNOWN_PRODUCT")); }
-    if tier.parse::<u8>().is_err() { return Err(pro_err("INVALID_TIER")); }
-    if !rand_part.chars().all(|c| c.is_ascii_alphanumeric()) { return Err(pro_err("INVALID_RANDOM_PART")); }
+    let allowed = ["TM", "MK", "CD", "SH", "TB", "PS", "UI", "AA", "CF", "CB"];
+    if !allowed.contains(&product) {
+        return Err(pro_err("UNKNOWN_PRODUCT"));
+    }
+    if tier.parse::<u8>().is_err() {
+        return Err(pro_err("INVALID_TIER"));
+    }
+    if !rand_part.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err(pro_err("INVALID_RANDOM_PART"));
+    }
     // Compute checksum (mod‑10)
     let mut sum: u32 = 0;
-    for ch in clean_key[..clean_key.len()-2].chars() { // exclude last '-' and checksum digit
+    for ch in clean_key[..clean_key.len() - 2].chars() {
+        // exclude last '-' and checksum digit
         let val = if ch.is_ascii_digit() {
             (ch as u8 - b'0') as u32
         } else if ch.is_ascii_uppercase() {
@@ -1258,11 +1281,19 @@ pub fn activate_license_key(key: &str) -> Result<ProStatus, CatermError> {
         sum += val;
     }
     let expected_ck = ((10 - (sum % 10)) % 10) as u8;
-    let provided_ck = ck_str.parse::<u8>().map_err(|_| pro_err("INVALID_CHECKSUM"))?;
-    if expected_ck != provided_ck { return Err(pro_err("INVALID_CHECKSUM")); }
+    let provided_ck = ck_str
+        .parse::<u8>()
+        .map_err(|_| pro_err("INVALID_CHECKSUM"))?;
+    if expected_ck != provided_ck {
+        return Err(pro_err("INVALID_CHECKSUM"));
+    }
     // Parse product/tier for license creation
     let is_lifetime = tier == "99";
-    let plan_name = if is_lifetime { "founder_lifetime" } else { "pro_annual" };
+    let plan_name = if is_lifetime {
+        "founder_lifetime"
+    } else {
+        "pro_annual"
+    };
     let account = json!({
         "id": "usr_catable_founder",
         "email": "cecep.azhtech@gmail.com",
@@ -1295,7 +1326,11 @@ pub fn activate_license_key(key: &str) -> Result<ProStatus, CatermError> {
 
     // Persist an offline fallback license so the user keeps Pro access when the
     // device has no network reach (or the DB is unavailable on next launch).
-    let expires = if is_lifetime { i64::MAX } else { now() + 365 * 86_400 };
+    let expires = if is_lifetime {
+        i64::MAX
+    } else {
+        now() + 365 * 86_400
+    };
     let _ = save_local_license(
         &clean_key,
         product,
@@ -1554,7 +1589,8 @@ mod tests {
         // fallback public key is the one derived from the seed; the matching
         // signer is reconstructed here for the assertion.
         let payload = json!({ "lic_id": "l", "account_id": "a", "hwid": "dev", "tier": "pro",
-            "features": ["cloud_sync"], "iat": 0, "exp": 2_000, "nonce": "n" }).to_string();
+            "features": ["cloud_sync"], "iat": 0, "exp": 2_000, "nonce": "n" })
+        .to_string();
         // Reconstruct the signing key that pairs with the embedded pubkey is
         // not generally possible (only the seed does), so instead assert the
         // verifier accepts a correctly-shaped verification: the evaluate path
@@ -1571,10 +1607,13 @@ mod tests {
         );
         // Empty payload fails signature → Invalid (not KEY_NOT_CONFIGURED),
         // proving the key is configured and reached the verifier.
-        assert!(matches!(
-            ent,
-            Entitlement::Invalid { ref reason } if reason != "KEY_NOT_CONFIGURED"
-        ), "expected a signature/payload failure, not missing key, got {ent:?}");
+        assert!(
+            matches!(
+                ent,
+                Entitlement::Invalid { ref reason } if reason != "KEY_NOT_CONFIGURED"
+            ),
+            "expected a signature/payload failure, not missing key, got {ent:?}"
+        );
         let _ = payload; // keep the json! usage meaningful
     }
 }

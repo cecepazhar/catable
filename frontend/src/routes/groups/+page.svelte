@@ -2,20 +2,11 @@
   import { errorText } from '$lib/errors';
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import { dbStore, type ConnectionConfig } from '$lib/stores/database.svelte';
+  import { dbStore, type ConnectionConfig, type WorkspaceRecord } from '$lib/stores/database.svelte';
   import { showToast, confirmModal } from '$lib/stores/uiNotifications.svelte';
   import { goto } from '$app/navigation';
   import EmptyState from '$lib/components/EmptyState.svelte';
 
-  export interface WorkspaceRecord {
-    id: string;
-    name: string;
-    color: string;
-    description: Option<string>;
-    created_at: number;
-  }
-
-  type Option<T> = T | null | undefined;
 
   let workspaces = $state<WorkspaceRecord[]>([]);
   let searchQuery = $state('');

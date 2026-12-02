@@ -10,7 +10,7 @@ pub fn port_is_free(port: u16) -> bool {
 /// Find the first free TCP port starting from `preferred`.
 pub fn find_free_port(preferred: u16) -> Result<u16, CatableError> {
     let end = preferred.saturating_add(200);
-    (preferred..end).find(|p| port_is_free(*p)).ok_or_else(|| {
-        CatableError::Io(format!("No free ports found in range {preferred}-{end}"))
-    })
+    (preferred..end)
+        .find(|p| port_is_free(*p))
+        .ok_or_else(|| CatableError::Io(format!("No free ports found in range {preferred}-{end}")))
 }

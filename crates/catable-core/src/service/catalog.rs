@@ -77,16 +77,66 @@ pub struct EngineRelease {
 
 /// Official portable Windows x64 builds (verified reachable, HTTPS only).
 pub const RELEASES: &[EngineRelease] = &[
-    EngineRelease { engine: EngineType::Postgres, version: "18.1", url: "https://get.enterprisedb.com/postgresql/postgresql-18.1-1-windows-x64-binaries.zip", size_bytes: 334_929_717 },
-    EngineRelease { engine: EngineType::Postgres, version: "17.5", url: "https://get.enterprisedb.com/postgresql/postgresql-17.5-1-windows-x64-binaries.zip", size_bytes: 321_800_244 },
-    EngineRelease { engine: EngineType::Postgres, version: "16.9", url: "https://get.enterprisedb.com/postgresql/postgresql-16.9-1-windows-x64-binaries.zip", size_bytes: 314_500_604 },
-    EngineRelease { engine: EngineType::Postgres, version: "15.13", url: "https://get.enterprisedb.com/postgresql/postgresql-15.13-1-windows-x64-binaries.zip", size_bytes: 312_443_312 },
-    EngineRelease { engine: EngineType::Mysql, version: "8.4.5", url: "https://cdn.mysql.com/archives/mysql-8.4/mysql-8.4.5-winx64.zip", size_bytes: 259_799_354 },
-    EngineRelease { engine: EngineType::Mysql, version: "8.0.42", url: "https://cdn.mysql.com/archives/mysql-8.0/mysql-8.0.42-winx64.zip", size_bytes: 244_862_139 },
-    EngineRelease { engine: EngineType::Mariadb, version: "11.8.3", url: "https://archive.mariadb.org/mariadb-11.8.3/winx64-packages/mariadb-11.8.3-winx64.zip", size_bytes: 93_931_568 },
-    EngineRelease { engine: EngineType::Mariadb, version: "11.4.5", url: "https://archive.mariadb.org/mariadb-11.4.5/winx64-packages/mariadb-11.4.5-winx64.zip", size_bytes: 90_835_771 },
-    EngineRelease { engine: EngineType::Mariadb, version: "10.11.11", url: "https://archive.mariadb.org/mariadb-10.11.11/winx64-packages/mariadb-10.11.11-winx64.zip", size_bytes: 90_002_455 },
-    EngineRelease { engine: EngineType::Redis, version: "5.0.14", url: "https://github.com/tporadowski/redis/releases/download/v5.0.14.1/Redis-x64-5.0.14.1.zip", size_bytes: 12_617_669 },
+    EngineRelease {
+        engine: EngineType::Postgres,
+        version: "18.1",
+        url: "https://get.enterprisedb.com/postgresql/postgresql-18.1-1-windows-x64-binaries.zip",
+        size_bytes: 334_929_717,
+    },
+    EngineRelease {
+        engine: EngineType::Postgres,
+        version: "17.5",
+        url: "https://get.enterprisedb.com/postgresql/postgresql-17.5-1-windows-x64-binaries.zip",
+        size_bytes: 321_800_244,
+    },
+    EngineRelease {
+        engine: EngineType::Postgres,
+        version: "16.9",
+        url: "https://get.enterprisedb.com/postgresql/postgresql-16.9-1-windows-x64-binaries.zip",
+        size_bytes: 314_500_604,
+    },
+    EngineRelease {
+        engine: EngineType::Postgres,
+        version: "15.13",
+        url: "https://get.enterprisedb.com/postgresql/postgresql-15.13-1-windows-x64-binaries.zip",
+        size_bytes: 312_443_312,
+    },
+    EngineRelease {
+        engine: EngineType::Mysql,
+        version: "8.4.5",
+        url: "https://cdn.mysql.com/archives/mysql-8.4/mysql-8.4.5-winx64.zip",
+        size_bytes: 259_799_354,
+    },
+    EngineRelease {
+        engine: EngineType::Mysql,
+        version: "8.0.42",
+        url: "https://cdn.mysql.com/archives/mysql-8.0/mysql-8.0.42-winx64.zip",
+        size_bytes: 244_862_139,
+    },
+    EngineRelease {
+        engine: EngineType::Mariadb,
+        version: "11.8.3",
+        url: "https://archive.mariadb.org/mariadb-11.8.3/winx64-packages/mariadb-11.8.3-winx64.zip",
+        size_bytes: 93_931_568,
+    },
+    EngineRelease {
+        engine: EngineType::Mariadb,
+        version: "11.4.5",
+        url: "https://archive.mariadb.org/mariadb-11.4.5/winx64-packages/mariadb-11.4.5-winx64.zip",
+        size_bytes: 90_835_771,
+    },
+    EngineRelease {
+        engine: EngineType::Mariadb,
+        version: "10.11.11",
+        url: "https://archive.mariadb.org/mariadb-10.11.11/winx64-packages/mariadb-10.11.11-winx64.zip",
+        size_bytes: 90_002_455,
+    },
+    EngineRelease {
+        engine: EngineType::Redis,
+        version: "5.0.14",
+        url: "https://github.com/tporadowski/redis/releases/download/v5.0.14.1/Redis-x64-5.0.14.1.zip",
+        size_bytes: 12_617_669,
+    },
 ];
 
 pub fn find_release(engine: EngineType, version: &str) -> Option<&'static EngineRelease> {
@@ -147,7 +197,10 @@ pub(crate) fn services_base_dir() -> Result<PathBuf, CatableError> {
     Ok(base)
 }
 
-pub(crate) fn engine_install_dir(engine: EngineType, version: &str) -> Result<PathBuf, CatableError> {
+pub(crate) fn engine_install_dir(
+    engine: EngineType,
+    version: &str,
+) -> Result<PathBuf, CatableError> {
     Ok(services_base_dir()?
         .join("engines")
         .join(format!("{}-{}", engine.slug(), version)))
@@ -171,8 +224,17 @@ pub fn sanitize_db_name(name: &str) -> String {
         out = out.replace("__", "_");
     }
     let out = out.trim_matches('_').to_string();
-    let out = if out.is_empty() { "app".to_string() } else { out };
-    if out.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false) {
+    let out = if out.is_empty() {
+        "app".to_string()
+    } else {
+        out
+    };
+    if out
+        .chars()
+        .next()
+        .map(|c| c.is_ascii_digit())
+        .unwrap_or(false)
+    {
         format!("db_{out}")
     } else {
         out.chars().take(48).collect()
@@ -202,7 +264,9 @@ impl ServiceCatalog {
     }
 
     fn load_unlocked() -> Self {
-        match Self::path().and_then(|p| std::fs::read_to_string(p).map_err(|e| CatableError::Io(e.to_string()))) {
+        match Self::path()
+            .and_then(|p| std::fs::read_to_string(p).map_err(|e| CatableError::Io(e.to_string())))
+        {
             Ok(data) => serde_json::from_str(&data).unwrap_or_default(),
             Err(_) => Self::default(),
         }
@@ -256,7 +320,11 @@ impl ServiceCatalog {
         let data_dir = services_base_dir()?.join("data").join(&id);
         let bin_dir = engine_install_dir(engine, version)?;
         Ok(DbService {
-            database: if engine == EngineType::Redis { String::new() } else { sanitize_db_name(name) },
+            database: if engine == EngineType::Redis {
+                String::new()
+            } else {
+                sanitize_db_name(name)
+            },
             id,
             engine,
             version: version.to_string(),
@@ -287,7 +355,12 @@ mod tests {
 
     #[test]
     fn every_engine_has_a_release() {
-        for e in [EngineType::Postgres, EngineType::Mysql, EngineType::Mariadb, EngineType::Redis] {
+        for e in [
+            EngineType::Postgres,
+            EngineType::Mysql,
+            EngineType::Mariadb,
+            EngineType::Redis,
+        ] {
             assert!(!e.versions().is_empty(), "{e} has no release");
             assert!(find_release(e, e.versions()[0]).is_some());
         }
@@ -308,7 +381,9 @@ mod tests {
     #[test]
     fn free_port_skips_catalog_ports() {
         let mut cat = ServiceCatalog::new();
-        let mut a = cat.build_service(EngineType::Postgres, "17.5", "a", 5432, false).unwrap();
+        let mut a = cat
+            .build_service(EngineType::Postgres, "17.5", "a", 5432, false)
+            .unwrap();
         a.port = 5432;
         cat.services.push(a);
         assert_eq!(cat.free_port(5432), 5433);

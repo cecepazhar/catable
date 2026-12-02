@@ -75,6 +75,7 @@ fn mark_primary_keys(columns: &mut [ColumnDetail], indexes: &[IndexInfo]) {
 // ---------------------------------------------------------------------------------------------
 
 const PG_SCHEMA: &str = "COALESCE($2::text, current_schema())";
+type MysqlColumnRow = (String, String, String, Option<String>, String, String, i64);
 
 pub async fn structure_postgres(
     client: &tokio_postgres::Client,
@@ -300,7 +301,7 @@ pub async fn structure_mysql(
     let err = |e: mysql_async::Error| fail("mysql", e);
     let schema_owned = schema.map(str::to_string);
 
-    let column_rows: Vec<(String, String, String, Option<String>, String, String, i64)> = conn
+    let column_rows: Vec<MysqlColumnRow> = conn
         .exec(
             "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, EXTRA, COLUMN_COMMENT, \
                     CAST(ORDINAL_POSITION AS SIGNED) \

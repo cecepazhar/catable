@@ -147,21 +147,7 @@ struct LlmMessage {
     content: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct LlmResponse {
-    choices: Vec<LlmChoice>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct LlmChoice {
-    message: LlmMessage,
-}
-
-fn llm_request(
-    backend: &AiBackendConfig,
-    system_prompt: &str,
-    user_prompt: &str,
-) -> LlmRequest {
+fn llm_request(backend: &AiBackendConfig, system_prompt: &str, user_prompt: &str) -> LlmRequest {
     LlmRequest {
         model: backend.model.clone(),
         messages: vec![
@@ -199,11 +185,9 @@ fn call_llm(backend: &AiBackendConfig, req: &LlmRequest) -> Result<String, Catab
         // OpenAI-compatible (9Router, any /v1 proxy)
         (
             format!("{}/chat/completions", base),
-            serde_json::to_value(req).map_err(|e| {
-                CatableError::Driver {
-                    driver: "ai".into(),
-                    message: format!("JSON encode failed: {e}"),
-                }
+            serde_json::to_value(req).map_err(|e| CatableError::Driver {
+                driver: "ai".into(),
+                message: format!("JSON encode failed: {e}"),
             })?,
         )
     };
@@ -219,12 +203,10 @@ fn call_llm(backend: &AiBackendConfig, req: &LlmRequest) -> Result<String, Catab
         req = req.header("Authorization", &format!("Bearer {key}"));
     }
 
-    let mut response = req
-        .send_json(body)
-        .map_err(|e| CatableError::Driver {
-            driver: "ai".into(),
-            message: format!("LLM request failed: {e}"),
-        })?;
+    let mut response = req.send_json(body).map_err(|e| CatableError::Driver {
+        driver: "ai".into(),
+        message: format!("LLM request failed: {e}"),
+    })?;
 
     let status = response.status().as_u16();
     let text = response.body_mut().read_to_string().unwrap_or_default();
@@ -237,11 +219,9 @@ fn call_llm(backend: &AiBackendConfig, req: &LlmRequest) -> Result<String, Catab
     }
 
     // Ollama returns `message.content`; OpenAI returns `choices[0].message.content`
-    let val: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
-        CatableError::Driver {
-            driver: "ai".into(),
-            message: format!("Invalid JSON from LLM: {e}"),
-        }
+    let val: serde_json::Value = serde_json::from_str(&text).map_err(|e| CatableError::Driver {
+        driver: "ai".into(),
+        message: format!("Invalid JSON from LLM: {e}"),
     })?;
 
     let content = val
@@ -249,16 +229,11 @@ fn call_llm(backend: &AiBackendConfig, req: &LlmRequest) -> Result<String, Catab
         .and_then(|c| c.get(0))
         .and_then(|c| c.get("message"))
         .and_then(|m| m.get("content"))
-        .or_else(|| {
-            val.get("message")
-                .and_then(|m| m.get("content"))
-        })
+        .or_else(|| val.get("message").and_then(|m| m.get("content")))
         .and_then(|v| v.as_str())
-        .ok_or_else(|| {
-            CatableError::Driver {
-                driver: "ai".into(),
-                message: format!("Unexpected LLM response shape: {text}"),
-            }
+        .ok_or_else(|| CatableError::Driver {
+            driver: "ai".into(),
+            message: format!("Unexpected LLM response shape: {text}"),
         })?
         .to_string();
 
@@ -313,9 +288,7 @@ impl AiDbaCopilot {
         let system = match &req.schema {
             Some(schema) => {
                 let mut s = schema.to_prompt();
-                s.push_str(
-                    "\nWhen the user asks for a SQL query, respond with:\n",
-                );
+                s.push_str("\nWhen the user asks for a SQL query, respond with:\n");
                 s.push_str("1. A short explanation (2-4 sentences)\n");
                 s.push_str("2. The SQL in a ```sql fenced code block\n");
                 s
@@ -333,10 +306,7 @@ impl AiDbaCopilot {
 
         let raw = call_llm(backend, &llm_request(backend, &system, &user))?;
         let sql = extract_sql_block(&raw);
-        Ok(AiChatResponse {
-            reply: raw,
-            sql,
-        })
+        Ok(AiChatResponse { reply: raw, sql })
     }
 
     /// Explains an existing SQL query and suggests indexes that would speed it up.

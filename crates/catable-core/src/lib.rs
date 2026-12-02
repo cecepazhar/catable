@@ -9,46 +9,52 @@
 //! - The driver registry exposes a capability matrix so the UI can disable
 //!   unsupported features per backend instead of failing at runtime.
 
+pub mod ai;
+pub mod billing;
 mod connection;
+pub mod db;
 mod driver;
 mod error;
 mod executor;
 mod guard;
-mod paths;
-mod secure_store;
-pub mod ssh_hosts;
-pub mod service;
+pub mod license_local;
 pub mod mutation;
+mod paths;
+pub mod pro;
 pub mod schema;
+mod secure_store;
+pub mod service;
 pub mod session;
 pub mod sql_builder;
+pub mod ssh_hosts;
 pub mod tunnel;
 pub mod vault;
-pub mod ai;
-pub mod billing;
-pub mod db;
-pub mod pro;
-pub mod license_local;
 
 pub use ai::{
     AiBackendConfig, AiChatRequest, AiChatResponse, AiDbaCopilot, AiExplainRequest,
     AiExplainResponse, SchemaContext,
 };
-pub use connection::{ConnectionConfig, DriverKind, Environment, SshAuthType, SshTunnelConfig, DEFAULT_CONNECT_TIMEOUT_SECS, SANDBOX_CONNECTION_ID};
+pub use connection::{
+    ConnectionConfig, DEFAULT_CONNECT_TIMEOUT_SECS, DriverKind, Environment, SANDBOX_CONNECTION_ID,
+    SshAuthType, SshTunnelConfig,
+};
 pub use driver::DriverRegistry;
-pub use error::{CatermError, CatableError, ConnectErrorKind};
+pub use error::{CatableError, CatermError, ConnectErrorKind};
 pub use executor::{ConnectionTestResult, QueryExecutor, QueryResult, TableInfo};
 pub use guard::{GuardVerdict, GuardrailEngine, QueryRisk};
-pub use session::{BrowseResult, Session, SessionInfo, SessionManager};
 pub use mutation::{
     ApplyResult, CellValue, ColumnChange, ColumnValue, KeyPart, RowChangeSet, RowDelete, RowInsert,
     RowUpdate,
 };
 pub use schema::{ColumnDetail, ForeignKey, IndexInfo, TableStructure};
+pub use session::{BrowseResult, Session, SessionInfo, SessionManager};
 pub use sql_builder::{BrowseRequest, Filter, FilterMode, FilterOp, OrderBy};
-pub use tunnel::{open_tunnel, open_tunnel_async, test_ssh_tunnel, test_ssh_tunnel_report, SshTestResult, TunnelSession};
+pub use tunnel::{
+    SshTestResult, TunnelSession, open_tunnel, open_tunnel_async, test_ssh_tunnel,
+    test_ssh_tunnel_report,
+};
 pub use vault::{
-    change_master_password, is_vault_initialized, reset_vault, validate_vault_password,
-    MIN_PASSWORD_LEN, PersonalizedGroupInput, PersonalizedGroupRecord, Vault,
-    VaultBackupPayload, WorkspaceInput, WorkspaceRecord,
+    MIN_PASSWORD_LEN, PersonalizedGroupInput, PersonalizedGroupRecord, Vault, VaultBackupPayload,
+    WorkspaceInput, WorkspaceRecord, change_master_password, is_vault_initialized, reset_vault,
+    validate_vault_password,
 };

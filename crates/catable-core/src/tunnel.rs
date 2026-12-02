@@ -1,8 +1,8 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -73,23 +73,25 @@ fn connect_ssh_session(tunnel: &SshTunnelConfig) -> Result<Session, CatableError
 
     match tunnel.auth_type {
         SshAuthType::Password => {
-            let pass = tunnel
-                .password
-                .as_deref()
-                .ok_or_else(|| CatableError::Tunnel("Password authentication requires a password".into()))?;
-            sess.userauth_password(&tunnel.user, pass)
-                .map_err(|e| CatableError::Tunnel(format!("SSH password authentication failed: {e}")))?;
+            let pass = tunnel.password.as_deref().ok_or_else(|| {
+                CatableError::Tunnel("Password authentication requires a password".into())
+            })?;
+            sess.userauth_password(&tunnel.user, pass).map_err(|e| {
+                CatableError::Tunnel(format!("SSH password authentication failed: {e}"))
+            })?;
         }
         SshAuthType::PrivateKey => {
             let key_path = tunnel
                 .key_path
                 .as_deref()
                 .filter(|p| !p.trim().is_empty())
-                .ok_or_else(|| CatableError::Tunnel("Private key authentication requires a key path".into()))?;
+                .ok_or_else(|| {
+                    CatableError::Tunnel("Private key authentication requires a key path".into())
+                })?;
 
-            let expanded_path = if key_path.starts_with("~/") {
+            let expanded_path = if let Some(rest) = key_path.strip_prefix("~/") {
                 if let Ok(home) = std::env::var("HOME") {
-                    Path::new(&home).join(&key_path[2..])
+                    Path::new(&home).join(rest)
                 } else {
                     Path::new(key_path).to_path_buf()
                 }
@@ -106,18 +108,20 @@ fn connect_ssh_session(tunnel: &SshTunnelConfig) -> Result<Session, CatableError
 
             let passphrase = tunnel.key_passphrase.as_deref();
             sess.userauth_pubkey_file(&tunnel.user, None, &expanded_path, passphrase)
-                .map_err(|e| CatableError::Tunnel(format!("SSH private key authentication failed: {e}")))?;
+                .map_err(|e| {
+                    CatableError::Tunnel(format!("SSH private key authentication failed: {e}"))
+                })?;
         }
         SshAuthType::Agent => {
-            let mut agent = sess
-                .agent()
-                .map_err(|e| CatableError::Tunnel(format!("Failed to connect to SSH agent: {e}")))?;
+            let mut agent = sess.agent().map_err(|e| {
+                CatableError::Tunnel(format!("Failed to connect to SSH agent: {e}"))
+            })?;
             agent
                 .connect()
                 .map_err(|e| CatableError::Tunnel(format!("SSH agent connection error: {e}")))?;
-            agent
-                .list_identities()
-                .map_err(|e| CatableError::Tunnel(format!("Failed to list SSH agent identities: {e}")))?;
+            agent.list_identities().map_err(|e| {
+                CatableError::Tunnel(format!("Failed to list SSH agent identities: {e}"))
+            })?;
 
             let mut authed = false;
             for identity in agent.identities().unwrap_or_default() {
@@ -136,7 +140,9 @@ fn connect_ssh_session(tunnel: &SshTunnelConfig) -> Result<Session, CatableError
     }
 
     if !sess.authenticated() {
-        return Err(CatableError::Tunnel("SSH authentication was rejected".into()));
+        return Err(CatableError::Tunnel(
+            "SSH authentication was rejected".into(),
+        ));
     }
 
     Ok(sess)
@@ -185,7 +191,9 @@ pub fn open_tunnel(conn: &ConnectionConfig) -> Result<TunnelSession, CatableErro
         .ssh_tunnel
         .as_ref()
         .filter(|t| t.enabled)
-        .ok_or_else(|| CatableError::Tunnel("SSH tunnel is not enabled for this connection".into()))?;
+        .ok_or_else(|| {
+            CatableError::Tunnel("SSH tunnel is not enabled for this connection".into())
+        })?;
 
     let sess = connect_ssh_session(tunnel_cfg)?;
     let sess_arc = Arc::new(Mutex::new(sess));

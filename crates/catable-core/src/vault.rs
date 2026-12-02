@@ -1,7 +1,7 @@
 use crate::connection::{ConnectionConfig, DriverKind, Environment};
 use crate::error::CatableError;
 use crate::paths::app_data_dir;
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
@@ -153,8 +153,10 @@ impl Vault {
         }
 
         if !column_exists("workspace_id")? {
-            conn.execute_batch("ALTER TABLE connections ADD COLUMN workspace_id TEXT DEFAULT 'default'")
-                .map_err(|e| CatableError::Vault(e.to_string()))?;
+            conn.execute_batch(
+                "ALTER TABLE connections ADD COLUMN workspace_id TEXT DEFAULT 'default'",
+            )
+            .map_err(|e| CatableError::Vault(e.to_string()))?;
         }
 
         Ok(Self {
@@ -184,17 +186,20 @@ impl Vault {
 
         let encrypted_ssh_tunnel = if let Some(ref ssh) = cfg.ssh_tunnel {
             let mut ssh_to_store = ssh.clone();
-            if let Some(ref p) = ssh.password {
-                if !p.is_empty() {
-                    ssh_to_store.password = Some(encrypt_credential(p)?);
-                }
+            if let Some(ref p) = ssh.password
+                && !p.is_empty()
+            {
+                ssh_to_store.password = Some(encrypt_credential(p)?);
             }
-            if let Some(ref p) = ssh.key_passphrase {
-                if !p.is_empty() {
-                    ssh_to_store.key_passphrase = Some(encrypt_credential(p)?);
-                }
+            if let Some(ref p) = ssh.key_passphrase
+                && !p.is_empty()
+            {
+                ssh_to_store.key_passphrase = Some(encrypt_credential(p)?);
             }
-            Some(serde_json::to_string(&ssh_to_store).map_err(|e| CatableError::Serialization(e.to_string()))?)
+            Some(
+                serde_json::to_string(&ssh_to_store)
+                    .map_err(|e| CatableError::Serialization(e.to_string()))?,
+            )
         } else {
             None
         };
@@ -288,16 +293,18 @@ impl Vault {
                 // Decrypt ssh_tunnel if present
                 let ssh_tunnel = match enc_ssh.as_deref() {
                     Some(s) if !s.trim().is_empty() => {
-                        if let Ok(mut tunnel_cfg) = serde_json::from_str::<crate::connection::SshTunnelConfig>(s) {
-                            if let Some(ref enc) = tunnel_cfg.password {
-                                if let Ok(dec) = decrypt_credential(enc) {
-                                    tunnel_cfg.password = Some((*dec).clone());
-                                }
+                        if let Ok(mut tunnel_cfg) =
+                            serde_json::from_str::<crate::connection::SshTunnelConfig>(s)
+                        {
+                            if let Some(ref enc) = tunnel_cfg.password
+                                && let Ok(dec) = decrypt_credential(enc)
+                            {
+                                tunnel_cfg.password = Some((*dec).clone());
                             }
-                            if let Some(ref enc) = tunnel_cfg.key_passphrase {
-                                if let Ok(dec) = decrypt_credential(enc) {
-                                    tunnel_cfg.key_passphrase = Some((*dec).clone());
-                                }
+                            if let Some(ref enc) = tunnel_cfg.key_passphrase
+                                && let Ok(dec) = decrypt_credential(enc)
+                            {
+                                tunnel_cfg.key_passphrase = Some((*dec).clone());
                             }
                             Some(tunnel_cfg)
                         } else {
@@ -398,17 +405,23 @@ impl Vault {
                 color = excluded.color,
                 description = excluded.description
             "#,
-            params![&id, input.name.trim(), &input.color, &input.description, now],
+            params![
+                &id,
+                input.name.trim(),
+                &input.color,
+                &input.description,
+                now
+            ],
         )
         .map_err(|e| CatableError::Vault(e.to_string()))?;
 
-        if let Some(old) = old_name {
-            if old != input.name.trim() {
-                let _ = conn.execute(
-                    "UPDATE connections SET group_name = ?1 WHERE group_name = ?2",
-                    params![input.name.trim(), old],
-                );
-            }
+        if let Some(old) = old_name
+            && old != input.name.trim()
+        {
+            let _ = conn.execute(
+                "UPDATE connections SET group_name = ?1 WHERE group_name = ?2",
+                params![input.name.trim(), old],
+            );
         }
 
         Ok(WorkspaceRecord {
@@ -447,7 +460,10 @@ impl Vault {
         Ok(())
     }
 
-    pub fn list_groups(&self, workspace_id: Option<&str>) -> Result<Vec<PersonalizedGroupRecord>, CatableError> {
+    pub fn list_groups(
+        &self,
+        workspace_id: Option<&str>,
+    ) -> Result<Vec<PersonalizedGroupRecord>, CatableError> {
         let conn = self
             .conn
             .lock()
@@ -496,7 +512,10 @@ impl Vault {
         Ok(groups)
     }
 
-    pub fn save_group(&self, input: &PersonalizedGroupInput) -> Result<PersonalizedGroupRecord, CatableError> {
+    pub fn save_group(
+        &self,
+        input: &PersonalizedGroupInput,
+    ) -> Result<PersonalizedGroupRecord, CatableError> {
         let conn = self
             .conn
             .lock()
@@ -536,13 +555,13 @@ impl Vault {
         )
         .map_err(|e| CatableError::Vault(e.to_string()))?;
 
-        if let Some(old) = old_name {
-            if old != input.name.trim() {
-                let _ = conn.execute(
-                    "UPDATE connections SET group_name = ?1 WHERE group_name = ?2",
-                    params![input.name.trim(), old],
-                );
-            }
+        if let Some(old) = old_name
+            && old != input.name.trim()
+        {
+            let _ = conn.execute(
+                "UPDATE connections SET group_name = ?1 WHERE group_name = ?2",
+                params![input.name.trim(), old],
+            );
         }
 
         Ok(PersonalizedGroupRecord {
@@ -598,14 +617,15 @@ impl Vault {
             groups,
         };
 
-        let json_bytes = serde_json::to_vec(&payload)
-            .map_err(|e| CatableError::Serialization(e.to_string()))?;
+        let json_bytes =
+            serde_json::to_vec(&payload).map_err(|e| CatableError::Serialization(e.to_string()))?;
 
         // Derive 32-byte key using Argon2id
         let mut derived_key = [0u8; 32];
         let params = argon2::Params::new(64 * 1024, 3, 4, Some(32))
             .map_err(|e| CatableError::Vault(e.to_string()))?;
-        let argon2 = argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
+        let argon2 =
+            argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
         let salt = b"catable.vault.backup.salt.2026";
         argon2
             .hash_password_into(passphrase.as_bytes(), salt, &mut derived_key)
@@ -628,15 +648,22 @@ impl Vault {
         Ok(out)
     }
 
-    pub fn import_encrypted_backup(&self, data: &[u8], passphrase: &str) -> Result<usize, CatableError> {
+    pub fn import_encrypted_backup(
+        &self,
+        data: &[u8],
+        passphrase: &str,
+    ) -> Result<usize, CatableError> {
         if data.len() < 12 {
-            return Err(CatableError::Vault("Encrypted backup payload is too short".into()));
+            return Err(CatableError::Vault(
+                "Encrypted backup payload is too short".into(),
+            ));
         }
 
         let mut derived_key = [0u8; 32];
         let params = argon2::Params::new(64 * 1024, 3, 4, Some(32))
             .map_err(|e| CatableError::Vault(e.to_string()))?;
-        let argon2 = argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
+        let argon2 =
+            argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
         let salt = b"catable.vault.backup.salt.2026";
         argon2
             .hash_password_into(passphrase.as_bytes(), salt, &mut derived_key)
@@ -649,9 +676,11 @@ impl Vault {
         let ciphertext = &data[12..];
         let nonce = aes_gcm::aead::Nonce::<Aes256Gcm>::from_slice(nonce_bytes);
 
-        let decrypted = cipher
-            .decrypt(nonce, ciphertext)
-            .map_err(|e| CatableError::Vault(format!("Decryption failed: check passphrase or file integrity ({e})")))?;
+        let decrypted = cipher.decrypt(nonce, ciphertext).map_err(|e| {
+            CatableError::Vault(format!(
+                "Decryption failed: check passphrase or file integrity ({e})"
+            ))
+        })?;
 
         let payload: VaultBackupPayload = serde_json::from_slice(&decrypted)
             .map_err(|e| CatableError::Serialization(format!("Corrupt backup file: {e}")))?;
@@ -729,8 +758,7 @@ pub fn get_vault_encryption_key() -> Result<[u8; 32], CatableError> {
 /// Returns the base64-encoded ciphertext (nonce || cipher).
 fn encrypt_credential(password: &str) -> Result<String, CatableError> {
     let key = get_vault_encryption_key()?;
-    let cipher = Aes256Gcm::new_from_slice(&key)
-        .map_err(|e| CatableError::Vault(e.to_string()))?;
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|e| CatableError::Vault(e.to_string()))?;
 
     // Generate a random 12-byte nonce
     let mut nonce_bytes = [0u8; 12];
@@ -745,19 +773,20 @@ fn encrypt_credential(password: &str) -> Result<String, CatableError> {
     let mut blob = Vec::with_capacity(nonce_bytes.len() + ciphertext.len());
     blob.extend_from_slice(&nonce_bytes);
     blob.extend_from_slice(&ciphertext);
-    Ok(base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &blob))
+    Ok(base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        &blob,
+    ))
 }
 
 /// Decrypts a credential string (base64-encoded AES-256-GCM blob) and
 /// returns a `zeroize::Zeroizing<String>` so plaintext is wiped on drop.
 fn decrypt_credential(encrypted: &str) -> Result<zeroize::Zeroizing<String>, CatableError> {
     let key = get_vault_encryption_key()?;
-    let cipher = Aes256Gcm::new_from_slice(&key)
-        .map_err(|e| CatableError::Vault(e.to_string()))?;
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|e| CatableError::Vault(e.to_string()))?;
 
-    let decoded =
-        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encrypted)
-            .map_err(|e| CatableError::Vault(format!("Base64 decode failed: {}", e)))?;
+    let decoded = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encrypted)
+        .map_err(|e| CatableError::Vault(format!("Base64 decode failed: {}", e)))?;
 
     if decoded.len() < 12 {
         return Err(CatableError::Vault("Encrypted blob too short".into()));
@@ -798,10 +827,10 @@ pub fn is_vault_initialized() -> Result<bool, CatableError> {
 
 fn load_or_create_salt() -> Result<[u8; SALT_LEN], CatableError> {
     let path = salt_path()?;
-    if let Ok(bytes) = std::fs::read(&path) {
-        if let Ok(salt) = <[u8; SALT_LEN]>::try_from(bytes.as_slice()) {
-            return Ok(salt);
-        }
+    if let Ok(bytes) = std::fs::read(&path)
+        && let Ok(salt) = <[u8; SALT_LEN]>::try_from(bytes.as_slice())
+    {
+        return Ok(salt);
     }
 
     let salt = *uuid::Uuid::new_v4().as_bytes();
@@ -816,8 +845,8 @@ fn derive_hash(password: &str, salt: &[u8]) -> Result<[u8; 32], CatableError> {
 
     use argon2::{Argon2, Params, Version};
 
-    let cost = Params::new(64 * 1024, 3, 4, Some(32))
-        .map_err(|e| CatableError::Vault(e.to_string()))?;
+    let cost =
+        Params::new(64 * 1024, 3, 4, Some(32)).map_err(|e| CatableError::Vault(e.to_string()))?;
     let argon2 = Argon2::new(argon2::Algorithm::Argon2id, Version::V0x13, cost);
 
     let mut derived = [0u8; 32];
@@ -837,7 +866,7 @@ pub fn validate_vault_password(password: &str) -> Result<bool, CatableError> {
     let mut actual = derive_hash(password, &salt)?;
 
     if !canary.exists() {
-        std::fs::write(&canary, &actual).map_err(|e| CatableError::Io(e.to_string()))?;
+        std::fs::write(&canary, actual).map_err(|e| CatableError::Io(e.to_string()))?;
         actual.zeroize();
         mark_unlocked();
         return Ok(true);
@@ -904,7 +933,7 @@ pub fn change_master_password(old_password: &str, new_password: &str) -> Result<
     }
 
     let mut new_hash = derive_hash(new_password, &salt)?;
-    std::fs::write(&canary, &new_hash).map_err(|e| CatableError::Io(e.to_string()))?;
+    std::fs::write(&canary, new_hash).map_err(|e| CatableError::Io(e.to_string()))?;
     new_hash.zeroize();
     Ok(())
 }
@@ -928,10 +957,7 @@ mod tests {
     #[test]
     fn test_encrypt_decrypt_roundtrip() {
         let _guard = TEST_LOCK.lock().unwrap();
-        let tmp = std::env::temp_dir().join(format!(
-            "catable-test-enc-{}",
-            uuid::Uuid::now_v7()
-        ));
+        let tmp = std::env::temp_dir().join(format!("catable-test-enc-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&tmp).unwrap();
         unsafe { std::env::set_var("CATABLE_DATA_DIR", &tmp) };
 
@@ -944,7 +970,8 @@ mod tests {
     #[test]
     fn a_vault_from_an_older_version_keeps_its_saved_passwords() {
         let _guard = TEST_LOCK.lock().unwrap();
-        let tmp = std::env::temp_dir().join(format!("catable-test-upgrade-{}", uuid::Uuid::now_v7()));
+        let tmp =
+            std::env::temp_dir().join(format!("catable-test-upgrade-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&tmp).unwrap();
         unsafe { std::env::set_var("CATABLE_DATA_DIR", &tmp) };
 
@@ -987,10 +1014,8 @@ mod tests {
     #[test]
     fn test_vault_stores_encrypted_password() {
         let _guard = TEST_LOCK.lock().unwrap();
-        let tmp = std::env::temp_dir().join(format!(
-            "catable-test-vault-enc-{}",
-            uuid::Uuid::now_v7()
-        ));
+        let tmp =
+            std::env::temp_dir().join(format!("catable-test-vault-enc-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&tmp).unwrap();
         unsafe { std::env::set_var("CATABLE_DATA_DIR", &tmp) };
 
@@ -1055,10 +1080,7 @@ mod tests {
     #[test]
     fn vault_initialization_and_password_lifecycle() {
         let _guard = TEST_LOCK.lock().unwrap();
-        let tmp = std::env::temp_dir().join(format!(
-            "catable-test-vault-{}",
-            uuid::Uuid::now_v7()
-        ));
+        let tmp = std::env::temp_dir().join(format!("catable-test-vault-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&tmp).unwrap();
         unsafe { std::env::set_var("CATABLE_DATA_DIR", &tmp) };
 
@@ -1127,7 +1149,9 @@ mod tests {
         vault.save_connection(&cfg).unwrap();
 
         // 3. Encrypted backup roundtrip
-        let backup_bytes = vault.export_encrypted_backup("backup-passphrase-888").unwrap();
+        let backup_bytes = vault
+            .export_encrypted_backup("backup-passphrase-888")
+            .unwrap();
         assert!(backup_bytes.len() > 12);
 
         // 4. JSON backup roundtrip
@@ -1142,7 +1166,9 @@ mod tests {
         assert_eq!(vault.list_workspaces().unwrap().len(), 0);
 
         // 6. Restore from encrypted backup
-        let count = vault.import_encrypted_backup(&backup_bytes, "backup-passphrase-888").unwrap();
+        let count = vault
+            .import_encrypted_backup(&backup_bytes, "backup-passphrase-888")
+            .unwrap();
         assert_eq!(count, 2); // 1 ws + 1 conn
 
         let restored_conns = vault.list_connections().unwrap();
@@ -1161,10 +1187,8 @@ mod tests {
     #[test]
     fn wrong_key_never_decrypts_credential() {
         let _guard = TEST_LOCK.lock().unwrap();
-        let tmp = std::env::temp_dir().join(format!(
-            "catable-test-wrongkey-{}",
-            uuid::Uuid::now_v7()
-        ));
+        let tmp =
+            std::env::temp_dir().join(format!("catable-test-wrongkey-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&tmp).unwrap();
         unsafe { std::env::set_var("CATABLE_DATA_DIR", &tmp) };
 
@@ -1176,11 +1200,8 @@ mod tests {
         // a failed GCM decrypt IS the tag-mismatch guarantee; no plaintext can escape.
         let bad: aes_gcm::aead::Error = {
             let cipher = Aes256Gcm::new_from_slice(&[0u8; 32]).unwrap();
-            let decoded = base64::Engine::decode(
-                &base64::engine::general_purpose::STANDARD,
-                &blob,
-            )
-            .unwrap();
+            let decoded =
+                base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &blob).unwrap();
             let nonce = aes_gcm::aead::Nonce::<Aes256Gcm>::from_slice(&decoded[..12]);
             cipher.decrypt(nonce, &decoded[12..]).unwrap_err()
         };
@@ -1197,10 +1218,8 @@ mod tests {
     #[test]
     fn corrupted_vault_db_fails_safe_and_keeps_existing_data() {
         let _guard = TEST_LOCK.lock().unwrap();
-        let tmp = std::env::temp_dir().join(format!(
-            "catable-test-corrupt-{}",
-            uuid::Uuid::now_v7()
-        ));
+        let tmp =
+            std::env::temp_dir().join(format!("catable-test-corrupt-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&tmp).unwrap();
         unsafe { std::env::set_var("CATABLE_DATA_DIR", &tmp) };
 
@@ -1272,10 +1291,8 @@ mod tests {
     #[test]
     fn plaintext_era_vault_migrates_and_keeps_credentials_readable() {
         let _guard = TEST_LOCK.lock().unwrap();
-        let tmp = std::env::temp_dir().join(format!(
-            "catable-test-migration-{}",
-            uuid::Uuid::now_v7()
-        ));
+        let tmp =
+            std::env::temp_dir().join(format!("catable-test-migration-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&tmp).unwrap();
         unsafe { std::env::set_var("CATABLE_DATA_DIR", &tmp) };
 
@@ -1286,10 +1303,7 @@ mod tests {
         let sealed = {
             let cipher = Aes256Gcm::new_from_slice(&legacy_key).unwrap();
             let mut nonce = [0u8; 12];
-            aes_gcm::aead::rand_core::RngCore::fill_bytes(
-                &mut aes_gcm::aead::OsRng,
-                &mut nonce,
-            );
+            aes_gcm::aead::rand_core::RngCore::fill_bytes(&mut aes_gcm::aead::OsRng, &mut nonce);
             let ct = cipher
                 .encrypt(
                     aes_gcm::aead::Nonce::<Aes256Gcm>::from_slice(&nonce),
@@ -1325,7 +1339,10 @@ mod tests {
             .unwrap();
         drop(checkpoint);
 
-        assert!(!tmp.join("vault_key.sealed").exists(), "precondition: not yet sealed");
+        assert!(
+            !tmp.join("vault_key.sealed").exists(),
+            "precondition: not yet sealed"
+        );
         assert!(
             db_path.metadata().unwrap().len() > 0,
             "precondition: legacy db has data"
@@ -1339,7 +1356,10 @@ mod tests {
         assert_eq!(list[0].password.as_deref(), Some("legacy-pw"));
 
         // Post-migration invariants: plaintext key gone, key sealed, db no longer plaintext.
-        assert!(!tmp.join("vault_key.bin").exists(), "legacy plaintext key must be removed");
+        assert!(
+            !tmp.join("vault_key.bin").exists(),
+            "legacy plaintext key must be removed"
+        );
         assert!(tmp.join("vault_key.sealed").exists(), "key must be sealed");
         let db_bytes = std::fs::read(&db_path).unwrap();
         assert!(
@@ -1363,10 +1383,7 @@ mod tests {
     #[test]
     fn master_password_change_keeps_stored_credentials_readable() {
         let _guard = TEST_LOCK.lock().unwrap();
-        let tmp = std::env::temp_dir().join(format!(
-            "catable-test-rekey-{}",
-            uuid::Uuid::now_v7()
-        ));
+        let tmp = std::env::temp_dir().join(format!("catable-test-rekey-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&tmp).unwrap();
         unsafe { std::env::set_var("CATABLE_DATA_DIR", &tmp) };
 
