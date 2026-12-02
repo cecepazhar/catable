@@ -56,7 +56,19 @@
       }
     },
     "createUpdaterArtifacts": true,
-    "licenseFile": "../../LICENSE"
+    "licenseFile": "../../LICENSE",
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/doc/catable/LICENSE": "../../LICENSE"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/share/licenses/catable/LICENSE": "../../LICENSE"
+        }
+      }
+    }
   },
   "plugins": {
     "updater": {

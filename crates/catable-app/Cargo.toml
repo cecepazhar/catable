@@ -3,7 +3,8 @@ name = "catable-app"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
-license.workspace = true
+license = "LicenseRef-CATable-EULA"
+license-file = "../../LICENSE"
 description = "CATable desktop application — multi-driver database studio with AI DBA copilot."
 
 [[bin]]

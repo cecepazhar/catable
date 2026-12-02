@@ -3,7 +3,8 @@ name = "catable-core"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
-license.workspace = true
+license = "LicenseRef-CATable-EULA"
+license-file = "../../LICENSE"
 description = "CATable core library — zero-knowledge encrypted database connection vault, multi-driver runner, SQL guardrails & schema reflection."
 
 [features]
