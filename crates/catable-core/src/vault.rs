@@ -1154,4 +1154,266 @@ mod tests {
         assert_eq!(restored_ws.len(), 1);
         assert_eq!(restored_ws[0].name, "Production Fleet");
     }
+
+    /// Property (1): wrong key never decrypts. AES-256-GCM is authenticated — a wrong key
+    /// fails the authentication tag, so decryption fails with an error instead of panicking
+    /// or producing plaintext.
+    #[test]
+    fn wrong_key_never_decrypts_credential() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let tmp = std::env::temp_dir().join(format!(
+            "catable-test-wrongkey-{}",
+            uuid::Uuid::now_v7()
+        ));
+        std::fs::create_dir_all(&tmp).unwrap();
+        unsafe { std::env::set_var("CATABLE_DATA_DIR", &tmp) };
+
+        let blob = encrypt_credential("hunter2-super-secret").unwrap();
+        assert!(decrypt_credential(&blob).is_ok(), "correct key decrypts");
+
+        // Wrong key: GCM authentication must reject it (Err, never panic, never plaintext).
+        // aead 0.5's `aead::Error` is a unit struct — being able to name the error type of
+        // a failed GCM decrypt IS the tag-mismatch guarantee; no plaintext can escape.
+        let bad: aes_gcm::aead::Error = {
+            let cipher = Aes256Gcm::new_from_slice(&[0u8; 32]).unwrap();
+            let decoded = base64::Engine::decode(
+                &base64::engine::general_purpose::STANDARD,
+                &blob,
+            )
+            .unwrap();
+            let nonce = aes_gcm::aead::Nonce::<Aes256Gcm>::from_slice(&decoded[..12]);
+            cipher.decrypt(nonce, &decoded[12..]).unwrap_err()
+        };
+        let _ = bad;
+
+        // And through the public path: garbage that is not even valid base64 → Err.
+        assert!(decrypt_credential("!!!!not-base64!!!!").is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Property (3): a corrupted `vault.db` fails safe with a clear error and never
+    /// wipes/overwrites the existing data file.
+    #[test]
+    fn corrupted_vault_db_fails_safe_and_keeps_existing_data() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let tmp = std::env::temp_dir().join(format!(
+            "catable-test-corrupt-{}",
+            uuid::Uuid::now_v7()
+        ));
+        std::fs::create_dir_all(&tmp).unwrap();
+        unsafe { std::env::set_var("CATABLE_DATA_DIR", &tmp) };
+
+        let vault = Vault::open().unwrap();
+        vault
+            .save_connection(&ConnectionConfig {
+                connect_timeout_secs: None,
+                id: "c1".into(),
+                name: "Survivor".into(),
+                driver: DriverKind::Postgres,
+                environment: Environment::Development,
+                host: "db.internal".into(),
+                port: 5432,
+                database: "app".into(),
+                user: "u".into(),
+                password: Some("pw".into()),
+                read_only: false,
+                ssh_tunnel: None,
+                group_name: None,
+                workspace_id: None,
+            })
+            .unwrap();
+        drop(vault);
+
+        let before = std::fs::read(tmp.join("vault.db")).unwrap();
+        assert!(!before.is_empty());
+
+        // Corrupt the on-disk database beyond repair: valid SQLCipher header so the file is
+        // still recognized as "encrypted, key present", but the page bytes are destroyed.
+        let mut corrupted = before.clone();
+        let corrupt_end = corrupted.len().min(32 + 256);
+        for byte in &mut corrupted[32..corrupt_end] {
+            *byte ^= 0xFF;
+        }
+        std::fs::write(tmp.join("vault.db"), &corrupted).unwrap();
+
+        // A failed open must surface a clear error — not a panic, not a silent recovery.
+        let result = std::panic::catch_unwind(|| {
+            std::panic::set_hook(Box::new(|_| {}));
+            Vault::open()
+        });
+        let err = match result {
+            Ok(Ok(_)) => panic!("corrupted vault must not open"),
+            Ok(Err(e)) => e,
+            Err(_caught) => panic!("corrupted open panicked instead of failing safe"),
+        };
+        match &err {
+            CatableError::Vault(msg) => {
+                assert!(
+                    !msg.is_empty(),
+                    "corrupted vault error must be descriptive, got empty"
+                );
+            }
+            other => panic!("expected Vault error, got {other:?}"),
+        }
+
+        // The data file must be byte-for-byte what we corrupted: nothing wiped, no rewrite.
+        assert_eq!(std::fs::read(tmp.join("vault.db")).unwrap(), corrupted);
+        // No sidecar files left behind by the failed open.
+        assert!(!tmp.join("vault.db.premigration").exists());
+        assert!(!tmp.join("vault.db.encrypting").exists());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Property (4): plaintext-era (≤ 1.0.11) vaults migrate on open. Rows written with the
+    /// legacy plaintext `vault_key.bin` remain readable through the current encrypted store.
+    /// (No code change: `secure_store::open_vault_db` already migrates plaintext → SQLCipher
+    /// and seals the legacy key file; this test proves the data survives end-to-end.)
+    #[test]
+    fn plaintext_era_vault_migrates_and_keeps_credentials_readable() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let tmp = std::env::temp_dir().join(format!(
+            "catable-test-migration-{}",
+            uuid::Uuid::now_v7()
+        ));
+        std::fs::create_dir_all(&tmp).unwrap();
+        unsafe { std::env::set_var("CATABLE_DATA_DIR", &tmp) };
+
+        // Recreate a ≤ 1.0.11 layout: plaintext `vault_key.bin` + plaintext `vault.db` in
+        // WAL mode, with a credential blob encrypted under that legacy key.
+        let legacy_key = [11u8; 32];
+        std::fs::write(tmp.join("vault_key.bin"), legacy_key).unwrap();
+        let sealed = {
+            let cipher = Aes256Gcm::new_from_slice(&legacy_key).unwrap();
+            let mut nonce = [0u8; 12];
+            aes_gcm::aead::rand_core::RngCore::fill_bytes(
+                &mut aes_gcm::aead::OsRng,
+                &mut nonce,
+            );
+            let ct = cipher
+                .encrypt(
+                    aes_gcm::aead::Nonce::<Aes256Gcm>::from_slice(&nonce),
+                    b"legacy-pw".as_slice(),
+                )
+                .unwrap();
+            let mut blob = nonce.to_vec();
+            blob.extend_from_slice(&ct);
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &blob)
+        };
+
+        let db_path = tmp.join("vault.db");
+        let old = Connection::open(&db_path).unwrap();
+        old.pragma_update(None, "journal_mode", "WAL").unwrap();
+        old.execute_batch(
+            "CREATE TABLE connections (id TEXT PRIMARY KEY, name TEXT NOT NULL, driver TEXT NOT NULL,
+                environment TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, database TEXT NOT NULL,
+                user TEXT NOT NULL, read_only INTEGER NOT NULL DEFAULT 0, encrypted_password TEXT,
+                ssh_tunnel TEXT, group_name TEXT, workspace_id TEXT DEFAULT 'default');",
+        )
+        .unwrap();
+        old.execute(
+            "INSERT INTO connections (id, name, driver, environment, host, port, database, user, encrypted_password)
+             VALUES ('legacy-1', 'Legacy DB', '\"postgres\"', '\"development\"', 'legacy.internal', 5432, 'old', 'u', ?1)",
+            params![&sealed],
+        )
+        .unwrap();
+        drop(old);
+        // Flush WAL into the main file so the on-disk state is a real legacy vault.
+        let checkpoint = Connection::open(&db_path).unwrap();
+        checkpoint
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+            .unwrap();
+        drop(checkpoint);
+
+        assert!(!tmp.join("vault_key.sealed").exists(), "precondition: not yet sealed");
+        assert!(
+            db_path.metadata().unwrap().len() > 0,
+            "precondition: legacy db has data"
+        );
+
+        // Open with the current store: migration must seal the legacy key and encrypt the db.
+        let vault = Vault::open().unwrap();
+        let list = vault.list_connections().unwrap();
+        assert_eq!(list.len(), 1, "legacy row must survive migration");
+        assert_eq!(list[0].id, "legacy-1");
+        assert_eq!(list[0].password.as_deref(), Some("legacy-pw"));
+
+        // Post-migration invariants: plaintext key gone, key sealed, db no longer plaintext.
+        assert!(!tmp.join("vault_key.bin").exists(), "legacy plaintext key must be removed");
+        assert!(tmp.join("vault_key.sealed").exists(), "key must be sealed");
+        let db_bytes = std::fs::read(&db_path).unwrap();
+        assert!(
+            !db_bytes.windows(16).any(|w| w == *b"SQLite format 3\0"),
+            "post-migration vault.db must not start with the SQLite plaintext header"
+        );
+        drop(vault);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Property (2): password change is a canary-only rekey by design — the AES-256-GCM
+    /// credential key is OS-bound (`vault_key.sealed`), NOT derived from the master password.
+    /// This test proves the rekey path as it actually exists: stored credentials remain
+    /// decryptable before and after `change_master_password`, and no key-material re-encrypt
+    /// happens (and none can, because the credential key is independent of the canary).
+    ///
+    /// FINDING: there is no `rekey` / `change_password` path that re-encrypts stored
+    /// credentials under a new master-password-derived key, because credentials are not
+    /// keyed by the master password. A full rekey (re-encrypt every `encrypted_password`
+    /// under a freshly derived DEK) is an open design decision, not a missing function.
+    #[test]
+    fn master_password_change_keeps_stored_credentials_readable() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let tmp = std::env::temp_dir().join(format!(
+            "catable-test-rekey-{}",
+            uuid::Uuid::now_v7()
+        ));
+        std::fs::create_dir_all(&tmp).unwrap();
+        unsafe { std::env::set_var("CATABLE_DATA_DIR", &tmp) };
+
+        let vault = Vault::open().unwrap();
+        let cfg = ConnectionConfig {
+            connect_timeout_secs: None,
+            id: "conn-rekey".into(),
+            name: "Rekey Pg".into(),
+            driver: DriverKind::Postgres,
+            environment: Environment::Development,
+            host: "127.0.0.1".into(),
+            port: 5432,
+            database: "testdb".into(),
+            user: "testuser".into(),
+            password: Some("before-change-pw".into()),
+            read_only: false,
+            ssh_tunnel: None,
+            group_name: None,
+            workspace_id: None,
+        };
+        vault.save_connection(&cfg).unwrap();
+        let key_before = get_vault_encryption_key().unwrap();
+
+        // Initialize + change the master password (canary rekey path).
+        assert!(validate_vault_password("masterpass123").unwrap());
+        assert!(change_master_password("masterpass123", "newmaster456789").is_ok());
+        assert!(validate_vault_password("newmaster456789").unwrap());
+        assert!(validate_vault_password("masterpass123").is_err());
+
+        // Credential key is OS-bound, not master-password-bound: unchanged across the
+        // password change. The stored credential still decrypts under it.
+        let key_after = get_vault_encryption_key().unwrap();
+        assert_eq!(
+            key_before.as_ref(),
+            key_after.as_ref(),
+            "credential key must stay stable through a master-password change \
+             (it is OS-bound, not derived from the canary)"
+        );
+
+        let list = vault.list_connections().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(
+            list[0].password.as_deref(),
+            Some("before-change-pw"),
+            "stored credential must remain decryptable after the master password change"
+        );
+        drop(vault);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }
