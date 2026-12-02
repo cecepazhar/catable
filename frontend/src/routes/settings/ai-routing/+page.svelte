@@ -328,16 +328,16 @@
               <div class="space-y-2 p-3 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
                 <div class="font-semibold text-sky-600 dark:text-sky-400 uppercase tracking-wide text-[10px]">Primary Execution</div>
                 <div>
-                  <label class={LABEL}>Provider</label>
-                  <select bind:value={rule.primary_provider_id} class={INPUT}>
+                  <label class={LABEL} for={`rule-${rule.task_type}-primary-provider`}>Provider</label>
+                  <select id={`rule-${rule.task_type}-primary-provider`} bind:value={rule.primary_provider_id} class={INPUT}>
                     {#each providers as prov}
                       <option value={prov.id}>{prov.name} ({prov.provider_type})</option>
                     {/each}
                   </select>
                 </div>
                 <div>
-                  <label class={LABEL}>Model</label>
-                  <input type="text" bind:value={rule.primary_model} class={INPUT} placeholder="e.g. claude-3-7-sonnet" />
+                  <label class={LABEL} for={`rule-${rule.task_type}-primary-model`}>Model</label>
+                  <input id={`rule-${rule.task_type}-primary-model`} type="text" bind:value={rule.primary_model} class={INPUT} placeholder="e.g. claude-3-7-sonnet" />
                 </div>
               </div>
 
@@ -345,8 +345,8 @@
               <div class="space-y-2 p-3 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
                 <div class="font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wide text-[10px]">Fallback Failover (15s Timeout)</div>
                 <div>
-                  <label class={LABEL}>Provider</label>
-                  <select bind:value={rule.fallback_provider_id} class={INPUT}>
+                  <label class={LABEL} for={`rule-${rule.task_type}-fallback-provider`}>Provider</label>
+                  <select id={`rule-${rule.task_type}-fallback-provider`} bind:value={rule.fallback_provider_id} class={INPUT}>
                     <option value={null}>None (Fail Fast)</option>
                     {#each providers as prov}
                       <option value={prov.id}>{prov.name} ({prov.provider_type})</option>
@@ -354,8 +354,8 @@
                   </select>
                 </div>
                 <div>
-                  <label class={LABEL}>Model</label>
-                  <input type="text" bind:value={rule.fallback_model} class={INPUT} placeholder="e.g. llama3.2 or gpt-4o" />
+                  <label class={LABEL} for={`rule-${rule.task_type}-fallback-model`}>Model</label>
+                  <input id={`rule-${rule.task_type}-fallback-model`} type="text" bind:value={rule.fallback_model} class={INPUT} placeholder="e.g. llama3.2 or gpt-4o" />
                 </div>
               </div>
 
@@ -363,8 +363,8 @@
               <div class="space-y-2 p-3 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
                 <div class="font-semibold text-purple-600 dark:text-purple-400 uppercase tracking-wide text-[10px]">System Persona Context</div>
                 <div>
-                  <label class={LABEL}>Active Persona</label>
-                  <select bind:value={rule.system_persona_id} class={INPUT}>
+                  <label class={LABEL} for={`rule-${rule.task_type}-system-persona`}>Active Persona</label>
+                  <select id={`rule-${rule.task_type}-system-persona`} bind:value={rule.system_persona_id} class={INPUT}>
                     <option value={null}>Global Default Persona</option>
                     {#each personas as pers}
                       <option value={pers.id}>{pers.title} {pers.is_global_default ? '(Default)' : ''}</option>
@@ -377,8 +377,9 @@
               <div class="space-y-2 p-3 rounded-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
                 <div class="font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wide text-[10px]">Generation Parameters</div>
                 <div class="flex items-center justify-between gap-2">
-                  <label class={LABEL}>Temp ({rule.temperature.toFixed(2)})</label>
+                  <label class={LABEL} for={`rule-${rule.task_type}-temperature`}>Temp ({rule.temperature.toFixed(2)})</label>
                   <input
+                    id={`rule-${rule.task_type}-temperature`}
                     type="range"
                     min="0"
                     max="1"
@@ -388,8 +389,9 @@
                   />
                 </div>
                 <div>
-                  <label class={LABEL}>Max Tokens</label>
+                  <label class={LABEL} for={`rule-${rule.task_type}-max-tokens`}>Max Tokens</label>
                   <input
+                    id={`rule-${rule.task_type}-max-tokens`}
                     type="number"
                     min="100"
                     max="8192"
@@ -425,13 +427,13 @@
 
       <div class="space-y-3 text-xs">
         <div>
-          <label class={LABEL}>Provider Name</label>
-          <input type="text" bind:value={formName} placeholder="e.g. Personal Anthropic" class={INPUT} />
+          <label class={LABEL} for="provider-name">Provider Name</label>
+          <input id="provider-name" type="text" bind:value={formName} placeholder="e.g. Personal Anthropic" class={INPUT} />
         </div>
 
         <div>
-          <label class={LABEL}>Provider Protocol / Type</label>
-          <select bind:value={formType} onchange={handleTypeChange} class={INPUT}>
+          <label class={LABEL} for="provider-type">Provider Protocol / Type</label>
+          <select id="provider-type" bind:value={formType} onchange={handleTypeChange} class={INPUT}>
             <option value="catable_hosted">CATable Hosted AI (OmniRoute Pro)</option>
             <option value="anthropic">Anthropic Messages API (/v1/messages)</option>
             <option value="openai_compatible">OpenAI Compatible (OpenAI, DeepSeek, Groq)</option>
@@ -440,21 +442,22 @@
         </div>
 
         <div>
-          <label class={LABEL}>Base URL</label>
-          <input type="text" bind:value={formBaseUrl} class={INPUT} />
+          <label class={LABEL} for="provider-base-url">Base URL</label>
+          <input id="provider-base-url" type="text" bind:value={formBaseUrl} class={INPUT} />
         </div>
 
         <div>
-          <label class={LABEL}>Default Model</label>
-          <input type="text" bind:value={formModel} class={INPUT} />
+          <label class={LABEL} for="provider-default-model">Default Model</label>
+          <input id="provider-default-model" type="text" bind:value={formModel} class={INPUT} />
         </div>
 
         {#if formType !== 'ollama' && formType !== 'catable_hosted'}
           <div>
-            <label class={LABEL}>
+            <label class={LABEL} for="provider-api-key">
               API Key {editingProviderId ? '(Leave blank to keep current key)' : ''}
             </label>
             <input
+              id="provider-api-key"
               type="password"
               bind:value={formApiKey}
               placeholder="sk-..."

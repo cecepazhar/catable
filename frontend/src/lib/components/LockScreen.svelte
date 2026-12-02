@@ -315,6 +315,7 @@
 
 <div
   data-tauri-drag-region
+  role="presentation"
   class="fixed inset-0 z-50 flex bg-neutral-50 dark:bg-[#0a0a0a] text-neutral-900 dark:text-white select-none cursor-default"
   onmousedown={startDragging}
   ondblclick={(e) => {
@@ -379,6 +380,7 @@
   <!-- Left Panel: Brand Quote (2 Columns: w-2/3) -->
   <div
     data-tauri-drag-region
+    role="presentation"
     class="hidden lg:flex w-2/3 flex-col justify-between p-12 lg:p-16 xl:p-20 bg-white dark:bg-neutral-950 border-r border-neutral-200 dark:border-neutral-800/60 relative overflow-hidden shrink-0"
     onmousedown={startDragging}
   >
@@ -422,6 +424,7 @@
   <!-- Right Panel: Master Password Input Form (1 Column: w-1/3) -->
   <div
     data-tauri-drag-region
+    role="presentation"
     class="w-full lg:w-1/3 flex flex-col justify-center items-center p-6 sm:p-10 xl:p-12 bg-neutral-50 dark:bg-[#0a0a0a] relative z-10 shrink-0"
     onmousedown={startDragging}
   >

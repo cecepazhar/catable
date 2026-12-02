@@ -1378,6 +1378,7 @@
                 </div>
                 <button
                   type="button"
+                  aria-label="Use SSH Tunnel (Bastion / Jump Host)"
                   onclick={toggleSshTunnel}
                   class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none {form.ssh_tunnel?.enabled ? 'bg-blue-600' : 'bg-neutral-300 dark:bg-neutral-700'}"
                   role="switch"

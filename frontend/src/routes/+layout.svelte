@@ -329,6 +329,7 @@
   
   <!-- Title Bar: Frameless top header across the window -->
   <header
+    role="presentation"
     class="min-h-[3rem] h-[calc(3rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] flex items-center gap-1 md:gap-2 pl-2 pr-1 md:pl-3 shrink-0 select-none cursor-default"
     data-tauri-drag-region
     onmousedown={startDragging}

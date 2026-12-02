@@ -206,14 +206,13 @@
     } else if (e.key === 'Enter') {
       e.preventDefault();
       void choose(results[selectedIndex]);
+      onLock?.();
     }
   }
 
   function scrollIntoView() {
     void tick().then(() => listEl?.querySelector('[data-selected="true"]')?.scrollIntoView({ block: 'nearest' }));
   }
-
-  void onLock;
 </script>
 
 {#if palette.open}

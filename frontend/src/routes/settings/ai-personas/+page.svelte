@@ -279,22 +279,22 @@
 
       <div class="space-y-4 text-xs">
         <div>
-          <label class={LABEL}>Persona Title</label>
-          <input type="text" bind:value={formTitle} placeholder="e.g. SRE Incident Commander" class={INPUT} />
+          <label class={LABEL} for="persona-title">Persona Title</label>
+          <input id="persona-title" type="text" bind:value={formTitle} placeholder="e.g. SRE Incident Commander" class={INPUT} />
         </div>
 
         <div>
-          <label class={LABEL}>Description (Optional)</label>
-          <input type="text" bind:value={formDesc} placeholder="Short summary of this persona" class={INPUT} />
+          <label class={LABEL} for="persona-desc">Description (Optional)</label>
+          <input id="persona-desc" type="text" bind:value={formDesc} placeholder="Short summary of this persona" class={INPUT} />
         </div>
 
         <div>
-          <label class={LABEL}>System Instruction Prompt</label>
-          <textarea rows="4" bind:value={formPrompt} class={TEXTAREA} placeholder="Instruction given to the model..."></textarea>
+          <label class={LABEL} for="persona-prompt">System Instruction Prompt</label>
+          <textarea id="persona-prompt" rows="4" bind:value={formPrompt} class={TEXTAREA} placeholder="Instruction given to the model..."></textarea>
         </div>
 
         <div>
-          <label class={LABEL}>Custom Guardrail Rules</label>
+          <label class={LABEL} for="persona-new-rule">Custom Guardrail Rules</label>
           <div class="space-y-2 mb-2">
             {#each formRules as rule, i}
               <div class="flex items-center gap-2 bg-neutral-100 dark:bg-neutral-800 px-2 py-1.5 rounded">
@@ -311,6 +311,7 @@
           </div>
           <div class="flex gap-2">
             <input
+              id="persona-new-rule"
               type="text"
               bind:value={newRuleInput}
               placeholder="e.g. Always include curl verbose flag (-v)"
@@ -328,8 +329,8 @@
         </div>
 
         <div>
-          <label class={LABEL}>Default Environment Constraints</label>
-          <textarea rows="2" bind:value={formEnvConstraints} class={TEXTAREA} placeholder="Host OS, Shell syntax constraints..."></textarea>
+          <label class={LABEL} for="persona-env-constraints">Default Environment Constraints</label>
+          <textarea id="persona-env-constraints" rows="2" bind:value={formEnvConstraints} class={TEXTAREA} placeholder="Host OS, Shell syntax constraints..."></textarea>
         </div>
 
         <div class="flex items-center gap-2 pt-1">

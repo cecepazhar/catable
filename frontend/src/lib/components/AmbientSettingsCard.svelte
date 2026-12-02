@@ -49,6 +49,7 @@
         type="button"
         role="switch"
         aria-checked={ambient.config.enabled}
+        aria-label="Ambient Lighting toggle"
         disabled={!pro.isPro}
         onclick={() => ambient.setEnabled(!ambient.config.enabled)}
         class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed {ambient.config.enabled && pro.isPro ? 'bg-sky-600' : 'bg-neutral-300 dark:bg-neutral-700'}"
@@ -74,9 +75,9 @@
       
       <!-- 1. Color Mode Selection -->
       <div class="space-y-2.5">
-        <label class="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+        <p aria-hidden="true" class="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
           Mode Warna (Color Mode)
-        </label>
+        </p>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <button
             type="button"
@@ -131,14 +132,11 @@
       <!-- Solid Color Picker & Presets (Shown when mode == 'solid') -->
       {#if ambient.config.mode === 'solid'}
         <div class="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 space-y-3">
-          <label class="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-            Palet Warna Kustom
-          </label>
           <div class="flex flex-wrap items-center gap-2">
             {#each PRESET_COLORS as preset}
               <button
                 type="button"
-                title={preset.name}
+                aria-label={`Pilih warna ${preset.name}`}
                 onclick={() => ambient.setCustomColor(preset.hex)}
                 class="w-7 h-7 rounded-full border-2 transition-transform hover:scale-110 flex items-center justify-center {ambient.config.customColor === preset.hex ? 'border-white ring-2 ring-sky-500 scale-110' : 'border-black/20'}"
                 style:background-color={preset.hex}
@@ -150,10 +148,13 @@
                 {/if}
               </button>
             {/each}
-
             <div class="flex items-center gap-2 ml-auto">
+              <label class="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400" for="ambient-custom-color">
+                Palet Warna Kustom
+              </label>
               <span class="text-xs text-neutral-400 font-mono">Hex:</span>
               <input
+                id="ambient-custom-color"
                 type="color"
                 value={ambient.config.customColor}
                 oninput={(e) => ambient.setCustomColor((e.target as HTMLInputElement).value)}
@@ -169,9 +170,9 @@
 
       <!-- 2. Animation Effect Selection -->
       <div class="space-y-2.5">
-        <label class="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+        <p aria-hidden="true" class="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
           Efek Animasi (Animation Effect)
-        </label>
+        </p>
         <div class="grid grid-cols-3 gap-2.5">
           <button
             type="button"

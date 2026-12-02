@@ -244,38 +244,38 @@
       <div class="space-y-3 text-xs">
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class={LABEL}>Skill Name (Unique Identifier)</label>
-            <input type="text" bind:value={formName} placeholder="k8s-triage" class={INPUT} />
+            <label class={LABEL} for="skill-name">Skill Name (Unique Identifier)</label>
+            <input id="skill-name" type="text" bind:value={formName} placeholder="k8s-triage" class={INPUT} />
           </div>
           <div>
-            <label class={LABEL}>Category</label>
-            <input type="text" bind:value={formCategory} placeholder="devops, sre, security" class={INPUT} />
+            <label class={LABEL} for="skill-category">Category</label>
+            <input id="skill-category" type="text" bind:value={formCategory} placeholder="devops, sre, security" class={INPUT} />
           </div>
         </div>
 
         <div>
-          <label class={LABEL}>Skill Title</label>
-          <input type="text" bind:value={formTitle} placeholder="Kubernetes Pod Crash Triage" class={INPUT} />
+          <label class={LABEL} for="skill-title">Skill Title</label>
+          <input id="skill-title" type="text" bind:value={formTitle} placeholder="Kubernetes Pod Crash Triage" class={INPUT} />
         </div>
 
         <div>
-          <label class={LABEL}>Description</label>
-          <input type="text" bind:value={formDescription} placeholder="Ringkasan singkat fungsi skill" class={INPUT} />
+          <label class={LABEL} for="skill-description">Description</label>
+          <input id="skill-description" type="text" bind:value={formDescription} placeholder="Ringkasan singkat fungsi skill" class={INPUT} />
         </div>
 
         <div>
-          <label class={LABEL}>Triggers (Koma pisah)</label>
-          <input type="text" bind:value={formTriggers} placeholder="@k8s-triage, k8s crash, pod error" class={INPUT} />
+          <label class={LABEL} for="skill-triggers">Triggers (Koma pisah)</label>
+          <input id="skill-triggers" type="text" bind:value={formTriggers} placeholder="@k8s-triage, k8s crash, pod error" class={INPUT} />
         </div>
 
         <div>
-          <label class={LABEL}>Allowed Tools (Koma pisah)</label>
-          <input type="text" bind:value={formTools} placeholder="terminal, file_reader, kubctl" class={INPUT} />
+          <label class={LABEL} for="skill-tools">Allowed Tools (Koma pisah)</label>
+          <input id="skill-tools" type="text" bind:value={formTools} placeholder="terminal, file_reader, kubctl" class={INPUT} />
         </div>
 
         <div>
-          <label class={LABEL}>System Instructions (SOP Prompt)</label>
-          <textarea rows="6" bind:value={formInstructions} class={TEXTAREA} placeholder="Instruksi spesifik SOP saat skill ini aktif..."></textarea>
+          <label class={LABEL} for="skill-instructions">System Instructions (SOP Prompt)</label>
+          <textarea id="skill-instructions" rows="6" bind:value={formInstructions} class={TEXTAREA} placeholder="Instruksi spesifik SOP saat skill ini aktif..."></textarea>
         </div>
       </div>
 
