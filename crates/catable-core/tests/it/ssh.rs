@@ -9,7 +9,9 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::path::Path;
 use std::time::Duration;
 
-use catable_core::{ConnectionConfig, DriverKind, QueryExecutor, SshAuthType, test_ssh_tunnel};
+use catable_core::{
+    ConnectionConfig, DriverKind, QueryExecutor, SshAuthType, SshTunnelConfig, test_ssh_tunnel,
+};
 use libtest_mimic::Trial;
 
 use crate::engines::scalar_u64;
@@ -126,11 +128,38 @@ fn via(
     Ok(conn)
 }
 
+/// What the UI's "Trust" button does: CATable refuses an SSH host whose key was never
+/// approved (`SSH_HOST_UNKNOWN [host|port|key-type|fingerprint]`), so a test that wants to
+/// get past the handshake first pins the throwaway bastion's key. The store lives in the
+/// temporary `CATABLE_DATA_DIR` set by `main`, never in the user's real data directory.
+fn trust_host(cfg: &SshTunnelConfig) -> Check {
+    let Err(e) = test_ssh_tunnel(cfg) else {
+        return Ok(());
+    };
+    let msg = e.to_string();
+    let Some(marker) = msg
+        .split_once("SSH_HOST_UNKNOWN [")
+        .and_then(|(_, rest)| rest.split_once(']'))
+        .map(|(m, _)| m.to_string())
+    else {
+        // Not a host-key problem (e.g. wrong password): the caller's own check reports it.
+        return Ok(());
+    };
+    let parts: Vec<&str> = marker.split('|').collect();
+    let [host, port, key_type, fingerprint] = parts.as_slice() else {
+        return Err(format!("unexpected host-key marker: {marker}"));
+    };
+    let port: u16 = port.parse().map_err(|_| format!("bad port in {marker}"))?;
+    catable_core::ssh_hosts::trust(host, port, key_type, fingerprint).map_err(|e| e.to_string())
+}
+
 async fn auth(bastion: Bastion, auth_type: SshAuthType) -> Check {
+    trust_host(&bastion.tunnel(auth_type))?;
     test_ssh_tunnel(&bastion.tunnel(auth_type)).map_err(|e| e.to_string())
 }
 
 async fn wrong_password_rejected(mut bastion: Bastion) -> Check {
+    trust_host(&bastion.tunnel(SshAuthType::Password))?;
     bastion.password = Some("definitely-not-the-password".into());
     let res = test_ssh_tunnel(&bastion.tunnel(SshAuthType::Password));
     ensure!(res.is_err(), "bastion accepted a wrong password");
@@ -208,6 +237,9 @@ async fn forward_probe(f: Forward) -> Check {
 
 /// CATable's tunnel path end to end: connect and query through the bastion.
 async fn catable_tunnel(conn: ConnectionConfig) -> Check {
+    if let Some(cfg) = &conn.ssh_tunnel {
+        trust_host(cfg)?;
+    }
     let res = QueryExecutor::test_connection_async(&conn).await;
     ensure!(
         res.success,

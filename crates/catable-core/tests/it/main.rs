@@ -36,6 +36,10 @@ pub type Check = Result<(), String>;
 
 fn main() {
     let args = Arguments::from_args();
+    // Pinned SSH host keys must never land in the developer's real CATable data directory.
+    let data_dir = std::env::temp_dir().join(format!("catable-it-{}", std::process::id()));
+    // SAFETY: runs first in `main`, before any thread is started.
+    unsafe { std::env::set_var("CATABLE_DATA_DIR", &data_dir) };
     let mut targets = env::Targets::from_env();
     if !args.list {
         targets.sqlite = sqlite::seeded_database();
@@ -58,6 +62,7 @@ fn main() {
 
     let conclusion = libtest_mimic::run(&args, trials);
     sqlite::remove_database(&targets.sqlite);
+    let _ = std::fs::remove_dir_all(&data_dir);
     conclusion.exit();
 }
 
