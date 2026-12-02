@@ -19,10 +19,7 @@ use crate::env::{Bastion, Target, Targets, var};
 use crate::{Check, trial};
 
 /// Printed before the run so ignored trials are never mistaken for passes.
-pub const KNOWN_ISSUES: &[&str] = &[
-    "ssh::catable_tunnel_* are ignored: tunnel.rs times out through a bastion that forwards \
-     fine (see ssh::forward_*); fixed in S0-B3. Reproduce with --include-ignored.",
-];
+pub const KNOWN_ISSUES: &[&str] = &[];
 
 #[derive(Clone)]
 struct Forward {
@@ -85,10 +82,11 @@ pub fn trials(t: &Targets) -> Vec<Trial> {
         ),
     ] {
         let conn = via(bastion, auth_type, db, spec);
-        trials.push(
-            trial(format!("ssh::catable_tunnel_{name}"), &conn, catable_tunnel)
-                .with_ignored_flag(true),
-        );
+        trials.push(trial(
+            format!("ssh::catable_tunnel_{name}"),
+            &conn,
+            catable_tunnel,
+        ));
     }
     trials
 }

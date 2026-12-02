@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use ssh2::Session;
 
 use crate::connection::{ConnectionConfig, SshAuthType, SshTunnelConfig};
@@ -186,6 +185,120 @@ pub async fn open_tunnel_async(conn: &ConnectionConfig) -> Result<TunnelSession,
         .map_err(|e| CatableError::Tunnel(format!("tunnel task failed: {e}")))?
 }
 
+/// How long a forwarded connection may take to open its channel on the bastion.
+const CHANNEL_OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+/// Idle sleep between polls of a forwarded connection (both directions empty).
+const POLL_INTERVAL: Duration = Duration::from_millis(2);
+
+fn is_would_block(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+    )
+}
+
+/// Opens a direct-tcpip channel on a non-blocking session, retrying while libssh2
+/// reports EAGAIN.
+fn open_channel(
+    sess: &Session,
+    host: &str,
+    port: u16,
+    shutdown: &AtomicBool,
+) -> Result<ssh2::Channel, CatableError> {
+    let started = std::time::Instant::now();
+    loop {
+        match sess.channel_direct_tcpip(host, port, None) {
+            Ok(channel) => return Ok(channel),
+            Err(e) => {
+                let io = std::io::Error::from(e);
+                if !is_would_block(&io) {
+                    return Err(CatableError::Tunnel(format!(
+                        "Cannot open channel to {host}:{port} via bastion: {io}"
+                    )));
+                }
+                if shutdown.load(Ordering::Relaxed) || started.elapsed() > CHANNEL_OPEN_TIMEOUT {
+                    return Err(CatableError::Tunnel(format!(
+                        "Timed out opening channel to {host}:{port} via bastion"
+                    )));
+                }
+                thread::sleep(POLL_INTERVAL);
+            }
+        }
+    }
+}
+
+/// `write_all` for a non-blocking channel: retries on EAGAIN until everything is
+/// written, the tunnel is closed, or the channel fails.
+fn write_all_channel(
+    channel: &mut ssh2::Channel,
+    mut data: &[u8],
+    shutdown: &AtomicBool,
+) -> std::io::Result<()> {
+    while !data.is_empty() {
+        match channel.write(data) {
+            Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+            Ok(n) => data = data.get(n..).unwrap_or_default(),
+            Err(e) if is_would_block(&e) => {
+                if shutdown.load(Ordering::Relaxed) {
+                    return Err(std::io::ErrorKind::Interrupted.into());
+                }
+                thread::sleep(POLL_INTERVAL);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// Pumps bytes both ways until either side closes. The SSH session is non-blocking, so a
+/// quiet remote can never stall bytes that the local client still wants to send (and vice
+/// versa); the local socket is blocking with a short read timeout for the same reason.
+fn pump(
+    mut local: TcpStream,
+    mut channel: ssh2::Channel,
+    shutdown: &AtomicBool,
+) -> std::io::Result<()> {
+    local.set_nodelay(true)?;
+    local.set_read_timeout(Some(POLL_INTERVAL))?;
+    let mut buf = [0u8; 16 * 1024];
+
+    while !shutdown.load(Ordering::Relaxed) {
+        let mut active = false;
+
+        // Local -> remote
+        match local.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                active = true;
+                write_all_channel(&mut channel, buf.get(..n).unwrap_or_default(), shutdown)?;
+            }
+            Err(e) if is_would_block(&e) => {}
+            Err(e) => return Err(e),
+        }
+
+        // Remote -> local
+        match channel.read(&mut buf) {
+            Ok(0) => {
+                if channel.eof() {
+                    break;
+                }
+            }
+            Ok(n) => {
+                active = true;
+                local.write_all(buf.get(..n).unwrap_or_default())?;
+            }
+            Err(e) if is_would_block(&e) => {}
+            Err(e) => return Err(e),
+        }
+
+        if !active {
+            thread::sleep(POLL_INTERVAL);
+        }
+    }
+    let _ = channel.close();
+    Ok(())
+}
+
 pub fn open_tunnel(conn: &ConnectionConfig) -> Result<TunnelSession, CatableError> {
     let tunnel_cfg = conn
         .ssh_tunnel
@@ -196,7 +309,10 @@ pub fn open_tunnel(conn: &ConnectionConfig) -> Result<TunnelSession, CatableErro
         })?;
 
     let sess = connect_ssh_session(tunnel_cfg)?;
-    let sess_arc = Arc::new(Mutex::new(sess));
+    // Authenticated; from here on every libssh2 call must return instead of blocking, because
+    // all forwarded connections share this one session.
+    sess.set_blocking(false);
+    let sess = Arc::new(sess);
 
     let listener = TcpListener::bind("127.0.0.1:0")
         .map_err(|e| CatableError::Tunnel(format!("Failed to bind local port: {e}")))?;
@@ -221,55 +337,17 @@ pub fn open_tunnel(conn: &ConnectionConfig) -> Result<TunnelSession, CatableErro
     thread::spawn(move || {
         while !shutdown_clone.load(Ordering::Relaxed) {
             match listener.accept() {
-                Ok((mut local_stream, _)) => {
-                    let sess_inner = Arc::clone(&sess_arc);
-                    let t_host = target_host.clone();
-                    let shutdown_worker = Arc::clone(&shutdown_clone);
-
+                Ok((local_stream, _)) => {
+                    // The accepted socket must not inherit the listener's non-blocking mode.
+                    if local_stream.set_nonblocking(false).is_err() {
+                        continue;
+                    }
+                    let sess = Arc::clone(&sess);
+                    let host = target_host.clone();
+                    let shutdown = Arc::clone(&shutdown_clone);
                     thread::spawn(move || {
-                        let mut channel = {
-                            let guard = sess_inner.lock();
-                            match guard.channel_direct_tcpip(&t_host, target_port, None) {
-                                Ok(c) => c,
-                                Err(_) => return,
-                            }
-                        };
-
-                        let _ = local_stream.set_nonblocking(true);
-                        let mut buf = [0u8; 8192];
-
-                        while !shutdown_worker.load(Ordering::Relaxed) {
-                            let mut active = false;
-
-                            // Local -> Remote
-                            match local_stream.read(&mut buf) {
-                                Ok(0) => break,
-                                Ok(n) => {
-                                    active = true;
-                                    if channel.write_all(&buf[..n]).is_err() {
-                                        break;
-                                    }
-                                }
-                                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                                Err(_) => break,
-                            }
-
-                            // Remote -> Local
-                            match channel.read(&mut buf) {
-                                Ok(0) => break,
-                                Ok(n) => {
-                                    active = true;
-                                    if local_stream.write_all(&buf[..n]).is_err() {
-                                        break;
-                                    }
-                                }
-                                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                                Err(_) => break,
-                            }
-
-                            if !active {
-                                thread::sleep(Duration::from_millis(5));
-                            }
+                        if let Ok(channel) = open_channel(&sess, &host, target_port, &shutdown) {
+                            let _ = pump(local_stream, channel, &shutdown);
                         }
                     });
                 }
