@@ -93,28 +93,39 @@ fn api_base() -> String {
 /// never silently verify against the wrong key. In **debug** builds a
 /// compile-time fallback plus a runtime override are allowed for local testing.
 fn public_key(version: u32) -> Option<VerifyingKey> {
-    let compiled = match version {
-        1 => option_env!("CATABLE_PRO_LICENSE_PUBKEY_V1")
-            .or(option_env!("CATERM_PRO_LICENSE_PUBKEY_V1")),
-        2 => option_env!("CATABLE_PRO_LICENSE_PUBKEY_V2")
-            .or(option_env!("CATERM_PRO_LICENSE_PUBKEY_V2")),
-        _ => None,
-    };
-    // Debug-only fallback + runtime override. The release build.rs refuses to
-    // compile without the env var, so this branch is dead code in release.
     #[cfg(debug_assertions)]
     {
+        // Debug: runtime override > compiled _V1/_V2 env > hardcoded fallback.
+        // This order lets tests (and local dev) point at a specific key via
+        // the runtime env var without needing a per-version build var.
         const DEBUG_FALLBACK_V1: &str = "4aed277ac7b92ee58778d3c5233ebda741c652c753e3dae7127f367dbb58d92f";
-        let compiled = compiled.or((version == 1).then_some(DEBUG_FALLBACK_V1));
         let runtime = std::env::var("CATABLE_PRO_LICENSE_PUBKEY")
             .or_else(|_| std::env::var("CATERM_PRO_LICENSE_PUBKEY"))
             .ok();
-        let hex_key = compiled.map(str::to_string).or(runtime)?;
+        let compiled = match version {
+            1 => option_env!("CATABLE_PRO_LICENSE_PUBKEY_V1")
+                .or(option_env!("CATERM_PRO_LICENSE_PUBKEY_V1")),
+            2 => option_env!("CATABLE_PRO_LICENSE_PUBKEY_V2")
+                .or(option_env!("CATERM_PRO_LICENSE_PUBKEY_V2")),
+            _ => None,
+        };
+        let fallback = (version == 1).then_some(DEBUG_FALLBACK_V1);
+        let hex_key = runtime
+            .or_else(|| compiled.map(str::to_string))
+            .or_else(|| fallback.map(|s| s.to_string()))?;
         return from_hex(&hex_key);
     }
 
     #[cfg(not(debug_assertions))]
     {
+        // Release: no fallback, no runtime override. Only compiled _V1/_V2.
+        let compiled = match version {
+            1 => option_env!("CATABLE_PRO_LICENSE_PUBKEY_V1")
+                .or(option_env!("CATERM_PRO_LICENSE_PUBKEY_V1")),
+            2 => option_env!("CATABLE_PRO_LICENSE_PUBKEY_V2")
+                .or(option_env!("CATERM_PRO_LICENSE_PUBKEY_V2")),
+            _ => None,
+        };
         let hex_key = compiled?;
         from_hex(&hex_key)
     }
@@ -1079,6 +1090,38 @@ pub fn status() -> Result<ProStatus, CatermError> {
 
     let conn = open_db()?;
     let Some(state) = load_state(&conn)? else {
+        // No DB state: fall back to the offline local license file so a device
+        // that was previously activated keeps Pro access without a network.
+        if is_local_license_valid() {
+            let lic = load_local_license().unwrap_or_else(|| {
+                crate::license_local::LocalLicense {
+                    key: String::new(),
+                    product: String::new(),
+                    tier: String::new(),
+                    expires_at: 0,
+                }
+            });
+            let is_lifetime = lic.tier == "99";
+            return Ok(ProStatus {
+                is_pro: true,
+                plan: Some("pro".into()),
+                trial_days_left: 0,
+                sync_connected: false,
+                ssh_bastion_available: true,
+                blast_radius_shield_available: true,
+                signed_in: false,
+                pending: false,
+                account: None,
+                license: None,
+                entitlement: Entitlement::Valid {
+                    tier: "pro".into(),
+                    features: vec!["cloud_sync".into(), "ssh_bastion".into()],
+                    expires_at: if is_lifetime { i64::MAX } else { lic.expires_at },
+                },
+                last_sync_at: None,
+                key_configured: key_configured(),
+            });
+        }
         return Ok(ProStatus {
             is_pro: false,
             plan: None,
@@ -1249,6 +1292,16 @@ pub fn activate_license_key(key: &str) -> Result<ProStatus, CatermError> {
         params![account.to_string(), license.to_string(), now()],
     )
     .map_err(db_err)?;
+
+    // Persist an offline fallback license so the user keeps Pro access when the
+    // device has no network reach (or the DB is unavailable on next launch).
+    let expires = if is_lifetime { i64::MAX } else { now() + 365 * 86_400 };
+    let _ = save_local_license(
+        &clean_key,
+        product,
+        if is_lifetime { "99" } else { "pro" },
+        expires,
+    );
 
     status()
 }
