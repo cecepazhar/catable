@@ -116,7 +116,20 @@ pub fn run() {
             commands::saved_list_databases,
             commands::saved_create_database,
             commands::svc_probe,
-            commands::svc_test_connection
+            commands::svc_test_connection,
+            // P2.2 stub commands: crash / feedback / profile / perf / AI settings
+            commands::get_pending_crash_report,
+            commands::dismiss_crash_report,
+            commands::submit_feedback,
+            commands::get_performance_prefs,
+            commands::set_performance_prefs,
+            commands::list_profiles,
+            commands::save_profile,
+            commands::verify_pin,
+            commands::get_ai_settings,
+            commands::save_ai_settings,
+            commands::set_ai_api_key,
+            commands::clear_ai_api_key
         ])
         // The window starts hidden (tauri.conf.json `visible: false`) and is shown once the
         // page — whose first paint is the boot splash — has loaded, so the user never sees

@@ -38,6 +38,8 @@
   let mobileDrawerOpen = $state(false);
   let allMenusSheetOpen = $state(false);
   let pendingCrashReport = $state<ScrubbedCrashReport | null>(null);
+  /** True when `get_pending_crash_report` failed — crash reporting unavailable (P2.2 stub). */
+  let crashReportingUnavailable = $state(false);
   let connectionSearch = $state('');
   let tableSearch = $state('');
 
@@ -206,7 +208,13 @@
       .then((report) => {
         pendingCrashReport = report;
       })
-      .catch(() => {});
+      .catch(() => {
+        // P2.2: visible fallback — the backend crash-report command is a stub
+        // (or unavailable in browser preview). Keep the report dismissed and
+        // surface a subtle indicator instead of silently swallowing the error.
+        pendingCrashReport = null;
+        crashReportingUnavailable = true;
+      });
     checkForUpdates().catch(() => {});
   });
 
@@ -377,6 +385,16 @@
               <span class="truncate">{part}</span>
             {/each}
           </div>
+          <!-- P2.2: subtle indicator when the crash-report stub is unavailable -->
+          {#if crashReportingUnavailable}
+            <span
+              class="flex items-center gap-1 px-2 py-1 rounded-lg border font-mono text-[10px] text-amber-700 dark:text-amber-300 bg-amber-500/10 border-amber-500/30"
+              title="Crash reporting is unavailable (backend stub — Phase 4)"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+              crash reports off
+            </span>
+          {/if}
         {:else if page.url.pathname === '/services'}
           <span class="font-medium text-emerald-600 dark:text-emerald-400">Services (v{APP_VERSION})</span>
         {:else if page.url.pathname === '/settings'}

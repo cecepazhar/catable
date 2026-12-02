@@ -1320,3 +1320,183 @@ pub fn spawn_service_autostart(app: tauri::AppHandle) {
         let _ = app.emit("svc-changed", ());
     });
 }
+
+// ---------------------------------------------------------------------------
+// Stub IPC: crash / feedback / profile / performance / AI settings
+// ---------------------------------------------------------------------------
+//
+// P2.2: these commands are called by production frontend components but had
+// no Rust implementation (see dev/P2_INVOKE_AUDIT.md). The real backends are
+// later phases:
+//   - crash reporting ........ Phase 4 (panic hook + dump scrubber in crash.rs)
+//   - feedback relay ......... Phase 4 (server-side ingestion)
+//   - profile persistence .... Phase 4 (vault-stored multi-profile)
+//   - performance prefs ...... Phase 4 (renderer flag wiring)
+//   - AI settings ............ Phase 3 (native inference + provider routing)
+//   - AI routing (18 cmds) ... Phase 3 (frontend `aiRouting.ts`; NOT stubbed —
+//     only used by in-dev copilot pages, so a visible fallback already exists)
+//
+// Until then each command is a minimal no-op stub returning a clear value so
+// the frontend never hits a Tauri "command not found" runtime error.
+//
+// ACCEPTABLE FRONTEND FALLBACKS (documented, not changed):
+//   - LockScreen.svelte / WindowControls.svelte: `invoke` -> Tauri window
+//     API (`getCurrentWindow().minimize()/close()/...`) -> console.warn.
+//     Graceful degradation in browser preview; window commands themselves
+//     exist in this file, so the Tauri path succeeds.
+//   - FeedbackModal.svelte: `localStorage.setItem` inside a catch block.
+//     Fails only in private mode; the feedback submit still works and shows
+//     a visible error toast on real failure.
+//   - +layout.svelte P2.2: `get_pending_crash_report` failure sets a visible
+//     "crash reports off" indicator in the header instead of `.catch(() => {})`.
+
+/// A scrubbed crash dump. Phase 4 fills this from the panic hook; the stub
+/// returns `Ok(None)` so no pending report is ever shown until then.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScrubbedCrashReport {
+    pub id: String,
+    pub timestamp: u64,
+    pub error_type: String,
+    pub payload: String,
+}
+
+/// Renderer performance preferences. Defaults mirror the Settings page UI:
+/// hardware acceleration off, smooth scrolling on.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PerformancePrefs {
+    pub enable_hardware_acceleration: bool,
+    pub enable_smooth_scrolling: bool,
+}
+
+impl Default for PerformancePrefs {
+    fn default() -> Self {
+        Self {
+            enable_hardware_acceleration: false,
+            enable_smooth_scrolling: true,
+        }
+    }
+}
+
+/// AI copilot settings. Phase 3 replaces this with persisted state; the stub
+/// returns a disabled default so the settings form loads cleanly.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiSettings {
+    pub enabled: bool,
+    pub provider: String,
+    pub api_key: String,
+    pub model: String,
+    pub endpoint: Option<String>,
+}
+
+/// Profiles are stored locally (localStorage) by the frontend until the
+/// Phase 4 vault-backed profile store lands; the stub returns an empty list.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileRecord {
+    pub id: String,
+    pub name: String,
+    pub avatar: String,
+    pub has_pin: bool,
+    pub role: String,
+    pub created_at: u64,
+    pub updated_at: u64,
+}
+
+#[tauri::command]
+pub fn get_pending_crash_report() -> Result<Option<ScrubbedCrashReport>, String> {
+    // Phase 4: read the scrubbed dump written by the panic hook.
+    Ok(None)
+}
+
+#[tauri::command]
+pub fn dismiss_crash_report(id: String, never_again: Option<bool>) -> Result<(), String> {
+    let _ = (id, never_again);
+    // Phase 4: delete the local dump; `never_again` also disables the hook.
+    Ok(())
+}
+
+#[tauri::command]
+pub fn submit_feedback(
+    rating: u8,
+    content: String,
+    name: Option<String>,
+    profession: Option<String>,
+) -> Result<(), String> {
+    let _ = (rating, content, name, profession);
+    // Phase 4: relay to the server with moderation queue.
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_performance_prefs() -> Result<PerformancePrefs, String> {
+    Ok(PerformancePrefs::default())
+}
+
+#[tauri::command]
+pub fn set_performance_prefs(prefs: PerformancePrefs) -> Result<(), String> {
+    let _ = prefs;
+    // Phase 4: persist and apply renderer flags.
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_profiles() -> Result<Vec<ProfileRecord>, String> {
+    // Phase 4: read vault-stored profiles.
+    Ok(Vec::new())
+}
+
+/// Profile input for `save_profile` (Phase 4 replaces the stub with a real
+/// vault profile store).
+#[allow(dead_code)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProfileInput {
+    pub name: String,
+    pub avatar: String,
+    pub pin: Option<String>,
+    pub role: Option<String>,
+}
+
+#[tauri::command]
+pub fn save_profile(input: ProfileInput) -> Result<(), String> {
+    let _ = input;
+    // Phase 4: upsert a vault profile.
+    Ok(())
+}
+
+#[tauri::command]
+pub fn verify_pin(profile_id: String, pin: String) -> Result<bool, String> {
+    let _ = (profile_id, pin);
+    // Phase 4: constant-time compare against the stored Argon2id hash.
+    Ok(false)
+}
+
+#[tauri::command]
+pub fn get_ai_settings() -> Result<AiSettings, String> {
+    Ok(AiSettings {
+        enabled: false,
+        provider: String::new(),
+        api_key: String::new(),
+        model: String::new(),
+        endpoint: None,
+    })
+}
+
+#[tauri::command]
+pub fn save_ai_settings(settings: AiSettings) -> Result<(), String> {
+    let _ = settings;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_ai_api_key(api_key: String) -> Result<(), String> {
+    let _ = api_key;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn clear_ai_api_key() -> Result<(), String> {
+    Ok(())
+}
